@@ -7,13 +7,13 @@ It was originally intended for DXpedition operations, but can easily be used for
 
 ## Key features
 - No clock dependencies.
-- Has four different modes. Automatically mixed and matched, depending on signal conditions.
+- Has four different modes, automatically mixed and matched depending on signal conditions.
 - Automatic frequency hopping, spot with the least amount of noise is always picked.
-- CQ's will auto-adjust the calling window to reduce bandwidth usage. Window size is updated and announced in every CQ.
+- CQs will auto-adjust the calling window to reduce bandwidth usage. Window size is updated and announced in every CQ.
 - Stations running CQ work contacts in batches. Parallel transmits on multiple strong signals, within a 500Hz window.
 - S&P callers can queue and work CQs sequentally.
 - Brutus is shipped with an embedded simulator with generated RF noise and fake callers.
-- Tailored and highly efficient protocol on top of BSPK, designed for short and efficient contacts.
+- Custom tailored, highly efficient protocol over BPSK; designed for short and efficient contacts.
 
 ## AI Transparency
 Artificial intelligence was used to assist the implementation of the protocol, modulator, and demodulator.
