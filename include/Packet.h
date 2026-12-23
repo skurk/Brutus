@@ -1,0 +1,12 @@
+#include <cstdint>
+#include "MessageType.h"
+
+namespace Brutus
+{
+    struct Packet
+    {
+        MessageType type;
+        std::uint64_t payload;
+        bool operator==(const Packet&) const = default;
+    };
+}

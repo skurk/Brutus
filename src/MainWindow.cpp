@@ -1,0 +1,1556 @@
+#include <QCloseEvent>
+#include <QAudioDevice>
+#include <QAudioSink>
+#include <QCheckBox>
+#include <QColor>
+#include <QComboBox>
+#include <QDoubleSpinBox>
+#include <QElapsedTimer>
+#include <QFormLayout>
+#include <QHeaderView>
+#include <QImage>
+#include <QIODevice>
+#include <QLabel>
+#include <QLineEdit>
+#include <QMainWindow>
+#include <QMediaDevices>
+#include <QMessageBox>
+#include <QPainter>
+#if QT_VERSION >= QT_VERSION_CHECK(6, 6, 0)
+#include <QPermissions>
+#endif
+#include <QPushButton>
+#include <QSettings>
+#include <QSpinBox>
+#include <QSplitter>
+#include <QStandardPaths>
+#include <QTabWidget>
+#include <QTableWidget>
+#include <QTimer>
+#include <QVBoxLayout>
+
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <complex>
+#include <deque>
+#include <future>
+#include <map>
+#include <numbers>
+#include <random>
+#include <unordered_map>
+#include <unordered_set>
+
+#include "Exchange.h"
+#include "SimulationStatus.h"
+#include "OnAir.h"
+#include "ADIF.h"
+#include "AudioInput.h"
+#include "RigControl.h"
+#include "RigDaemon.h"
+#include "Transmitter.h"
+#include "Simulator.h"
+#include "MainWindow.h"
+#include "Waterfall.h"
+#include "Monitor.h"
+#include "Misc.h"
+
+namespace Brutus
+{
+	void MainWindow::setupTable(QTableWidget* table,QStringList labels)
+	{
+		table->setColumnCount(int(labels.size()));
+		table->setHorizontalHeaderLabels(labels);
+		table->setSelectionBehavior(QAbstractItemView::SelectRows);
+		table->setEditTriggers(QAbstractItemView::NoEditTriggers);
+		table->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
+	}
+
+	void MainWindow::spin(QFormLayout* layout,const QString& name,QSpinBox* box,int lo,int hi,int value)
+	{
+		box->setRange(lo,hi);
+		box->setValue(value);
+		layout->addRow(name,box);
+	}
+
+	void MainWindow::line(QTableWidget* t, const QStringList& values)
+	{
+		if (t->rowCount()>=500)
+		{
+			t->removeRow(0);
+		}
+
+		const int row = t->rowCount();
+		t->insertRow(row);
+
+		for (int i=0;i<values.size();++i)
+		{
+			t->setItem(row,i,new QTableWidgetItem(values[i]));
+		}
+
+		t->scrollToBottom();
+	}
+
+	void MainWindow::updateMonitor()
+	{
+		playback_.stop();
+		monitorRunning_ = false;
+		reserve_.clear();
+	}
+
+	WorkPreference MainWindow::callerPreference()
+	{
+		return std::array{WorkPreference::weak,WorkPreference::strong,WorkPreference::strong,WorkPreference::random}.at(preferred_->currentIndex());
+	}
+
+	std::optional<SimulationSettings> MainWindow::sessionSettings()
+	{
+		const auto call = callsign_->text().trimmed().toUpper();
+
+		if (!validCallsign(call.toStdString()) ||
+			call.size()<3 ||
+			!std::any_of(call.begin(),call.end(),[](QChar c) { return c.isDigit(); }) ||
+			!std::any_of(call.begin(),call.end(),[](QChar c) { return c.isLetter();}))
+		{
+			status_->setText("Enter a callsign (up to seven characters).");
+			return {};
+		}
+
+		settings_.setValue("callsign",call);
+		settings_.setValue("locator",locator_->text().trimmed().toUpper());
+		settings_.setValue("speed",profile_->currentIndex());
+		settings_.setValue("invitationSeconds",invitationSeconds_->value());
+
+		return SimulationSettings
+		{
+			call.toStdString(),
+			speeds.at(profile_->currentIndex()),
+			callers_->value(),
+			qrm_->value(),
+			qrn_->value(),
+			qsb_->value(),
+			band_->value(),
+			queueSize_->value(),
+			retries_->value(),
+			role_->currentIndex()==1,
+			simultaneous_->isChecked(),
+			workDupes_->isChecked(),
+			callerPreference(),
+			invitationSeconds_->value()
+		};
+	}
+
+
+	bool MainWindow::flushLog()
+	{
+		while (!logPending_.empty())
+		{
+			const auto path = QDir(QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation)).filePath("brutus-demo.adi");
+			logError_ = appendADIF(path,logPending_.front());
+
+			if (!logError_.isEmpty())
+			{
+				status_->setText(QString("ADIF write failed (%1). Restart to retry: %2").arg(path,logError_));
+				return false;
+			}
+			logPending_.pop_front();
+		}
+		return true;
+	}
+
+	bool MainWindow::sessionActive()
+	{
+		return bool(sim_ || radio_);
+	}
+
+	void MainWindow::updateControls()
+	{
+		const bool active = sessionActive();
+		const bool radio = bool(radio_);
+
+		callCq_->setEnabled(active);
+		callCq_->setText(active && role_->currentIndex()==0?"Stop CQ":"Call CQ");
+		start_->setText(sim_?"Stop simulator":"Start simulator");
+
+		start_->setEnabled(!live_ && !radio_);
+		receive_->setEnabled(!active && !work_.valid());
+		radioStart_->setEnabled(!active && !live_ && !work_.valid());
+		stop_->setEnabled(active || live_);
+		role_->setVisible(false);
+		profile_->setEnabled(!active);
+		callsign_->setEnabled(!active);
+		locator_->setEnabled(!active);
+		preset_->setEnabled(active && !transmitter_.busy());
+		dial_->setEnabled(active && !transmitter_.busy());
+		workDupes_->setEnabled(!active);
+		simultaneous_->setEnabled(!active);
+		queueSize_->setEnabled(!active);
+		retries_->setEnabled(!active);
+		invitationSeconds_->setEnabled(!active);
+
+		if (radio)
+		{
+			sessionState_->setText("Radio Active");
+		}
+		else if (sim_)
+		{
+			sessionState_->setText("Simulator Active");
+		}
+		else
+		{
+			sessionState_->setText("Simulator Idle");
+		}
+
+		const QColor back = radio ? QColor(227,244,247):active?QColor(220,246,231):QColor(245,247,249);
+
+		sessionState_->setStyleSheet(QString("background:%1;color:%2; border:1px solid #aab6c4; padding:8px;")
+						.arg(back.name()).arg((radio?QColor(34,104,128):active?QColor(24,121,70):QColor(112,123,137)).name()));
+	}
+
+	std::optional<qint64> MainWindow::dialFrequencyHz(bool* valid = nullptr)
+	{
+		bool ok = false;
+		const auto value = dial_->text().trimmed().replace(',','.').toDouble(&ok)*1000.;
+
+		if(valid)
+		{
+			*valid = ok && std::isfinite(value) && value>0;
+		}
+		return ok&&std::isfinite(value)&&value>0?std::optional<qint64>(std::llround(value)):std::nullopt;
+	}
+
+	void MainWindow::begin(std::optional<unsigned> seed={}, bool preserve = false)
+	{
+		if (work_.valid() || !flushLog())
+		{
+			return;
+		}
+
+		const auto config = sessionSettings();
+		if (!config)
+		{
+			return;
+		}
+
+		const auto &s = *config;
+
+		if (preserve)
+		{
+			contacts_.clear();
+			rowGeneration_.clear();
+			qso_->setRowCount(0);
+			cq_->setRowCount(0);
+		}
+		else
+		{
+			clear();
+		}
+
+		queuedCalls_.clear();
+		pendingTarget_.reset();
+		invitationIds_.clear();
+		selected_.clear();
+		operator_ = Misc::text(s.callsign);
+		sessionStarted_ = QDateTime::currentDateTimeUtc();
+		sessionHz_ = dialFrequencyHz().value_or(14077000);
+		sim_ = std::make_shared<Simulator>(s,seed?*seed:std::random_device{}());
+		status_->setText(s.searchAndPounce?"S&P: double-click a CQ row to queue it.":"CQ simulator running.");
+		start_->setEnabled(false);
+		receive_->setEnabled(false);
+		radioStart_->setEnabled(false);
+		stop_->setEnabled(true);
+		role_->setEnabled(false);
+		profile_->setEnabled(false);
+		clock_.start();
+		elapsed_->setText("Elapsed: 00:00:00");
+		elapsed_->setVisible(true);
+		debt_=.25;
+
+		updateControls();
+	}
+
+	void MainWindow::beginInput(bool radio = false, bool preserve = false)
+	{
+		if (work_.valid() || sim_ || live_ || transmitter_.settling())
+		{
+			return;
+		}
+#if QT_VERSION >= QT_VERSION_CHECK(6, 6, 0)
+		const QMicrophonePermission mic;
+		switch (qApp->checkPermission(mic))
+		{
+			case Qt::PermissionStatus::Undetermined:
+				qApp->requestPermission(mic,this,[this,radio](const QPermission& result)
+				{
+					if (sim_ || live_)
+					{
+						return;
+					}
+
+					if (result.status()==Qt::PermissionStatus::Granted)
+					{
+						beginInput(radio);
+					}
+					else
+					{
+						status_->setText("Microphone access was not granted.");
+					}
+				});
+				return;
+			case Qt::PermissionStatus::Denied:
+				status_->setText("Microphone access is denied by the operating system.");
+				return;
+			case Qt::PermissionStatus::Granted:
+				break;
+		}
+#endif
+
+		if (inputDevices_.empty())
+		{
+			inputDevices_ = QMediaDevices::audioInputs();
+			for (const auto& d:inputDevices_)
+			{
+				inputDevice_->addItem(d.description());
+			}
+		}
+
+		std::optional<SimulationSettings> config;
+
+		if (radio)
+		{
+			if (rig_.busy() || !verifiedHz_)
+			{
+				status_->setText("Read or verify the radio frequency under Rig first.");
+				return;
+			}
+
+			if (!flushLog())
+			{
+				return;
+			}
+
+			config = sessionSettings();
+			if (!config)
+			{
+				return;
+			}
+
+			if (txDevice_->currentIndex()<=0)
+			{
+				status_->setText("Select a dedicated radio TX output under Audio.");
+				return;
+			}
+
+			if (QMessageBox::question(this,"Enable radio transmission",QString("Start %1 and allow Brutus to key the radio on %2 Hz using %3?")
+				.arg(config->searchAndPounce?"S&P":"CQ").arg(*verifiedHz_).arg(txDevice_->currentText()),QMessageBox::Yes|QMessageBox::No,QMessageBox::No)!=QMessageBox::Yes)
+			{
+				return;
+			}
+
+			const auto error = transmitter_.open(devices_.value(txDevice_->currentIndex()-1),quint16(port_->value()),[this](QString message)
+			{
+				stop(); status_->setText(message);
+			});
+
+			if (!error.isEmpty())
+			{
+				status_->setText(error);
+				return;
+			}
+		}
+
+		const auto error = input_.start(inputDevices_.value(inputDevice_->currentIndex()));
+		if (!error.isEmpty())
+		{
+			transmitter_.stop();
+			status_->setText(error);
+			return;
+		}
+
+		if (preserve)
+		{
+			contacts_.clear();
+			rowGeneration_.clear();
+			qso_->setRowCount(0);
+			cq_->setRowCount(0);
+		}
+		else
+		{
+			clear();
+		}
+
+		queuedCalls_.clear();
+		invitationIds_.clear();
+		selected_.clear();
+		pendingTarget_.reset();
+		receivedSamples_ = captureSamples_ = 0;
+		liveFrames_ = 0;
+		captureWatch_.start();
+
+		live_ = std::make_shared<Receiver>();
+		if (config)
+		{
+			operator_ = Misc::text(config->callsign);
+			sessionHz_ = *verifiedHz_;
+			sessionStarted_ = QDateTime::currentDateTimeUtc();
+			radio_ = std::make_unique<OnAirSession>(*config,std::random_device{}());
+		}
+
+		start_->setEnabled(false);
+		receive_->setEnabled(false);
+		radioStart_->setEnabled(false);
+		stop_->setEnabled(true);
+		inputDevice_->setEnabled(false);
+		role_->setEnabled(!radio);
+		profile_->setEnabled(!radio);
+		txDevice_->setEnabled(!radio);
+		port_->setEnabled(!radio);
+		status_->setText(radio?(config->searchAndPounce?"Radio S&P: double-click a CQ to call.":"Radio CQ running."):"Live audio input - receive only");
+
+		updateControls();
+	}
+
+	void MainWindow::stop()
+	{
+		transmitter_.stop();
+		radio_.reset();
+		pendingCompletion_.clear();
+		sim_.reset();
+		live_.reset();
+		input_.stop();
+		inputPending_.clear();
+		selected_.clear();
+
+		updateMonitor();
+
+		start_->setEnabled(!work_.valid());
+		receive_->setEnabled(!work_.valid());
+		radioStart_->setEnabled(false);
+		stop_->setEnabled(false);
+		role_->setEnabled(true);
+		profile_->setEnabled(true);
+		inputDevice_->setEnabled(true);
+		txDevice_->setEnabled(true);
+		port_->setEnabled(true);
+		pendingTarget_.reset();
+		queuedCalls_.clear();
+		status_->setText("Stopped");
+
+		updateControls();
+	}
+
+	void MainWindow::clear()
+	{
+		contacts_.clear();
+		rowGeneration_.clear();
+		invitationIds_.clear();
+		selected_.clear();
+		pendingTarget_.reset();
+		queuedCalls_.clear();
+		elapsed_->setText("Elapsed: 00:00:00");
+		elapsed_->setVisible(false);
+		current_ = debt_ = 0;
+		cq_->setRowCount(0);
+		qso_->setRowCount(0);
+		events_->setRowCount(0);
+		waterfall_->clear();
+		metrics_->clear();
+	}
+
+	void MainWindow::showStep(const SimulationStatus& s)
+	{
+		const auto confirmed = std::max(0,s.confirmed-static_cast<int>(pendingCompletion_.size()));
+		metrics_->setText(QString("QSOs: %1, Lost: %2; Estimated rate: %3 QSO/h")
+			.arg(confirmed).arg(s.unconfirmed).arg(s.elapsed>0?std::lround(confirmed*3600/s.elapsed):0));
+		waterfall_->append(s.pcm,s.ownHz,s.ownWidth);
+
+		if (role_->currentIndex()==1)
+		{
+			for (const auto& i:s.invitations)
+			{
+				const auto call = Misc::text(i.name);
+				int row = 0;
+				for(;row<cq_->rowCount();++row)
+				{
+					if(cq_->item(row,0) && std::uint16_t(cq_->item(row,0)->data(Qt::UserRole).toUInt())==i.id)
+					{
+						break;
+					}
+				}
+				if(row==cq_->rowCount())
+				{
+					cq_->insertRow(row);
+
+					for(int c=0;c<cq_->columnCount();++c)
+					{
+						cq_->setItem(row,c,new QTableWidgetItem);
+					}
+				}
+
+				const QStringList values
+				{
+					call,
+					QString::number(i.hz),
+					QString::number(i.snr),
+					Misc::text(speedName(i.speed)),
+					QString::number(i.bandwidth)+" Hz"
+				};
+
+				for (int col=0;col<values.size();++col)
+				{
+					auto *item = cq_->item(row,col);
+					if (!item)
+					{
+						item = new QTableWidgetItem;
+						cq_->setItem(row,col,item);
+					}
+					item->setText(values[col]);
+				}
+
+				cq_->item(row,0)->setData(Qt::UserRole,int(i.id));
+				if(cq_->item(row,0)->data(Qt::UserRole+3).toDouble()!=i.heardAt)
+				{
+					cq_->item(row,0)->setData(Qt::UserRole+3,i.heardAt);
+					cq_->item(row,0)->setData(Qt::UserRole+1,QDateTime::currentMSecsSinceEpoch());
+				}
+
+				const bool queued = queuedCalls_.contains(call) || std::find(selected_.begin(),selected_.end(),i.id)!=selected_.end();
+				for (int col=0;col<cq_->columnCount();++col)
+				{
+					cq_->item(row,col)->setBackground(queued?QColor(255,166,43):QBrush());
+				}
+				invitationIds_[call]=i.id;
+			}
+		}
+
+		for (const auto& f:s.frames)
+		{
+			line(events_,{QString::number(f.endSeconds,'f',2),Misc::text(f.isSignoff()?"73":kindName(f.kind())),Misc::text(f.callsign()),QString::number(f.carrierHz),QString::number(f.snr)});
+		}
+
+		for (const auto& u:s.updates)
+		{
+			if (u.activity==Activity::batch)
+			{
+				continue;
+			}
+
+			if (u.activity==Activity::ownCq)
+			{
+				if (cq_->rowCount()>=500)
+				{
+					cq_->removeRow(cq_->rowCount()-1);
+				}
+				cq_->insertRow(0);
+				const auto speed = u.speed.value_or(speeds.at(profile_->currentIndex()));
+				const QStringList values
+				{
+					Misc::text(u.station),
+					QString::number(u.hz),
+					"",
+					Misc::text(speedName(speed)),
+					u.bandwidth>0?QString::number(u.bandwidth)+" Hz":""
+				};
+				for(int c=0;c<values.size();++c)	
+				{
+					auto *item = new QTableWidgetItem(values[c]);
+					item->setData(Qt::UserRole+1,QDateTime::currentMSecsSinceEpoch());
+					if(c==0)
+					{
+						item->setData(Qt::UserRole,0);
+					}
+					cq_->setItem(0,c,item);
+				}
+				waterfall_->setWindow(u.hz,u.bandwidth);
+				cq_->scrollToTop();
+				continue;
+			}
+
+			const auto name = Misc::text(u.station);
+			if (u.activity==Activity::localQueued)
+			{
+				queuedCalls_.insert(name);
+			}
+
+			if (u.activity==Activity::calling)
+			{
+				queuedCalls_.erase(name);
+			}
+
+			int row = 0;
+			for (;row<qso_->rowCount();++row)
+			{
+				if (qso_->item(row,0)->text()==name)
+				{
+					break;
+				}
+			}
+
+			if (row==qso_->rowCount())
+			{
+				qso_->insertRow(row);
+				for (int c=0;c<qso_->columnCount();++c)
+				{
+					qso_->setItem(row,c,new QTableWidgetItem);
+				}
+			}
+
+			qso_->item(row,0)->setText(name);
+			qso_->item(row,1)->setText(QString::number(u.hz));
+			qso_->item(row,2)->setText(Misc::text(activities[static_cast<int>(u.activity)]));
+
+			if (u.speed)
+			{
+				qso_->item(row,3)->setText(Misc::text(speedName(*u.speed)));
+			}
+
+			if (u.sent)
+			{
+				qso_->item(row,4)->setText(QString::number(*u.sent));
+			}
+
+			if (u.received)
+			{
+				qso_->item(row,5)->setText(QString::number(*u.received));
+			}
+
+			if (u.activity==Activity::localQueued || u.activity==Activity::queued)
+			{
+				for (int c=0;c<qso_->columnCount();++c)
+				{
+					qso_->item(row,c)->setBackground(QColor(255,166,43));
+				}
+			}
+			else if (u.activity==Activity::calling || u.activity==Activity::armed)
+			{
+				for (int c=0;c<qso_->columnCount();++c)
+				{
+					qso_->item(row,c)->setBackground(QBrush());
+				}
+			}
+
+			const auto at = sessionStarted_.addMSecs(std::llround(s.elapsed*1000));
+
+			if (u.activity==Activity::queued || u.activity==Activity::calling || u.activity==Activity::localQueued)
+			{
+				contacts_.try_emplace(name,at);
+				rowGeneration_[name]=++nextGeneration_;
+			}
+
+			if (const auto it=contacts_.find(name); it!=contacts_.end())
+			{
+				qso_->item(row,6)->setText(formatDuration(it->second.msecsTo(at)));
+			}
+
+			if (u.activity==Activity::localQueued && pendingTarget_==std::uint16_t(Misc::stationId(u.station)))
+			{
+				pendingTarget_.reset();
+			}
+
+			if (u.activity==Activity::complete)
+			{
+				const auto started = contacts_.find(name);
+				logPending_.push_back({name,operator_,sessionHz_,started==contacts_.end()?at:started->second,at,u.sent,u.received,bool(sim_)});
+			}
+
+			if (u.activity==Activity::complete || u.activity==Activity::ended || u.activity==Activity::resendConfirmed)
+			{
+				queuedCalls_.erase(name);
+				contacts_.erase(name);
+				const auto generation = rowGeneration_[name] = ++nextGeneration_;
+
+				QTimer::singleShot(10000,this,[this,name,generation]
+				{
+					const auto current = rowGeneration_.find(name);
+					if(current==rowGeneration_.end()||current->second!=generation)
+					{
+						return;
+					}
+					for(int row=0;row<qso_->rowCount();++row)
+					{
+						if(qso_->item(row,0)&&qso_->item(row,0)->text()==name)
+						{
+							qso_->removeRow(row);
+							rowGeneration_.erase(current);
+							break;
+						}
+					}
+				});
+			}
+		}
+
+		if (!flushLog())
+		{
+			const auto message = status_->text();
+			stop();
+			status_->setText(message);
+		}
+	}
+
+	QString MainWindow::formatDuration(const qint64 milliseconds)
+	{
+		const auto seconds = std::max<qint64>(0,milliseconds/1000);
+		return QString("%1:%2:%3").arg(seconds/3600,2,10,QChar('0')).arg((seconds/60)%60,2,10,QChar('0')).arg(seconds%60,2,10,QChar('0'));
+	}
+
+	void MainWindow::tick()
+	{
+		if (pendingTarget_ && std::find(selected_.begin(),selected_.end(),*pendingTarget_)==selected_.end())
+		{
+			selected_.push_back(*pendingTarget_);
+		}
+
+		const auto expiryNow = QDateTime::currentMSecsSinceEpoch();
+		for(int row=cq_->rowCount()-1;row>=0;--row)
+		{
+			if(cq_->item(row,0) && expiryNow-cq_->item(row,0)->data(Qt::UserRole+1).toLongLong()>=60000)
+			{
+				cq_->removeRow(row);
+			}
+		}
+
+		if (sim_ && clock_.isValid())
+		{
+			elapsed_->setText("Elapsed: "+formatDuration(sessionStarted_.msecsTo(QDateTime::currentDateTimeUtc())));
+		}
+
+		if (work_.valid() && work_.wait_for(std::chrono::seconds(0))==std::future_status::ready)
+		{
+			try
+			{
+				const auto s = work_.get();
+
+				if (sim_)
+				{
+					current_ = s.elapsed;
+					debt_ = std::max(0.,debt_-.25);
+
+					if (listen_->isChecked() && pace_->value()==1)
+					{
+						if (monitorRunning_)
+						{
+							playback_.append(s.pcm);
+						}
+						else
+						{
+							reserve_.insert(reserve_.end(),s.pcm.begin(),s.pcm.end());
+							if (reserve_.size()>=3*sampleRate/4)
+							{
+								const auto error = playback_.start(devices_.value(device_->currentIndex()));
+								if (error.isEmpty())
+								{
+									monitorRunning_ = true;
+									playback_.append(reserve_);
+									reserve_.clear();
+								}
+								else
+								{
+									listen_->setChecked(false);
+									status_->setText(error);
+								}
+							}
+						}
+					}
+					showStep(s);
+				}
+				else if (radio_)
+				{
+					if (!transmitter_.busy())
+					{
+						radio_->observe(s.pcm);
+					}
+
+					auto result = radio_->advance(s.elapsed,s.frames,std::exchange(selected_,{}));
+					transmitter_.append(std::move(result.transmissions));
+					auto &display = result.display;
+					display.pcm = s.pcm;
+
+					if (const auto *tx = transmitter_.active())
+					{
+						display.ownHz = tx->hz;
+						display.ownWidth = int(std::ceil((1+rollOff)*sampleRate/symbolSamples(tx->speed)));
+					}
+
+					if (transmitter_.busy())
+					{
+						std::erase_if(display.updates,[&](const Update& update)
+						{
+							if (update.activity!=Activity::complete)
+							{
+								return false;
+							}
+							pendingCompletion_.push_back(update);
+							return true;
+						});
+					}
+					else
+					{
+						display.updates.insert(display.updates.begin(),pendingCompletion_.begin(),pendingCompletion_.end());
+						pendingCompletion_.clear();
+					}
+					showStep(display);
+				}
+				else if (live_)
+				{
+					waterfall_->append(s.pcm,0,0);
+					for (const auto &f:s.frames)
+					{
+						line(events_,{QString::number(f.endSeconds,'f',2),Misc::text(f.isSignoff()?"73":kindName(f.kind())),Misc::text(f.callsign()),QString::number(f.carrierHz),QString::number(f.snr)});
+					}
+
+					liveFrames_ += int(s.frames.size());
+					metrics_->setText(QString("Live frames decoded: %1    Audio time: %2 s").arg(liveFrames_).arg(s.elapsed,0,'f',1));
+				}
+			}
+			catch (const std::exception& e)
+			{
+				stop();
+				status_->setText(Misc::text(e.what()));
+			}
+		}
+
+		if (live_)
+		{
+			if (input_.failed())
+			{
+				stop();
+				status_->setText("Audio input stopped: device stalled or disconnected.");
+				return;
+			}
+			auto pcm = input_.take();
+
+			if (!pcm.empty())
+			{
+				captureWatch_.restart();
+			}
+
+			if (captureWatch_.elapsed()>1500)
+			{
+				stop();
+				status_->setText("Audio input stopped producing samples.");
+				return;
+			}
+
+			captureSamples_ += std::int64_t(pcm.size());
+
+			if (radio_)
+			{
+				if (transmitter_.busy())
+				{
+					std::fill(pcm.begin(),pcm.end(),0);
+				}
+				transmitter_.service(double(captureSamples_)/sampleRate);
+
+				if (!live_)
+				{
+					return;
+				}
+			}
+
+			inputPending_.insert(inputPending_.end(),pcm.begin(),pcm.end());
+
+			if (inputPending_.size()>2*sampleRate)
+			{
+				stop();
+				status_->setText("Audio input stopped: the decoder could not keep up.");
+				return;
+			}
+
+			if (!work_.valid() && inputPending_.size()>=1200)
+			{
+				receivedSamples_ += std::int64_t(inputPending_.size());
+				work_ = std::async(std::launch::async,
+					[
+						receiver = live_,
+						data = std::exchange(inputPending_, {}),
+						elapsed = double(receivedSamples_)/sampleRate
+					]() mutable
+					{
+						SimulationStatus block;
+						block.elapsed = elapsed;
+						block.pcm = std::move(data);
+						receiver->feed(block.pcm,[&](const Frame& f)
+						{
+							block.frames.push_back(f);
+						});
+						return block;
+					}
+				);
+			}
+			return;
+		}
+
+		if (!sim_)
+		{
+			const bool ready = !work_.valid() && !transmitter_.settling();
+			start_->setEnabled(ready);
+			receive_->setEnabled(ready);
+			radioStart_->setEnabled(ready && !transmitter_.faulted());
+			return;
+		}
+
+		if (!playback_.pump())
+		{
+			listen_->setChecked(false);
+			status_->setText("Audio output stopped: device stalled or disconnected.");
+		}
+
+		debt_ = std::min(4.,debt_+clock_.restart()*.001*pace_->value());
+		if (!work_.valid() && debt_>=.25)
+		{
+			const auto next = current_+.25;
+			work_ = std::async(std::launch::async,
+				[
+					sim = sim_,
+					next,
+					pref = callerPreference(),
+					selected = std::exchange(selected_,{})
+				]
+				{
+					sim->setPreference(pref);
+					return sim->advance(next,selected);
+				}
+			);
+		}
+	}
+
+	void MainWindow::closeEvent(QCloseEvent* event)
+	{
+		if (transmitter_.settling())
+		{
+			stop();
+			status_->setText("Waiting for PTT OFF confirmation. Close again once the radio is unkeyed.");
+			event->ignore();
+			return;
+		}
+
+		if (transmitter_.faulted() && QMessageBox::warning(this,"PTT OFF not confirmed",
+			"Verify on the radio that PTT is off before closing. Close anyway?",QMessageBox::Yes|QMessageBox::No,QMessageBox::No)!=QMessageBox::Yes)
+		{
+			event->ignore();
+			return;
+		}
+
+		if (!logPending_.empty() && !flushLog() && QMessageBox::warning(this,"Unsaved contacts",
+			"The ADIF log could not be saved. Close without saving these contacts?",QMessageBox::Yes|QMessageBox::No,QMessageBox::No)!=QMessageBox::Yes)
+		{
+			event->ignore();
+			return;
+		}
+
+		settings_.setValue("window/geometry",saveGeometry());
+		QMainWindow::closeEvent(event);
+	}
+
+
+	MainWindow::MainWindow()
+	{
+		setWindowTitle("Brutus");
+		resize(1170,750);
+		auto *tabs = new QTabWidget;
+		setCentralWidget(tabs);
+		auto *operation = new QWidget;
+		tabs->addTab(operation,"Operation");
+		setWindowTitle("Brutus");
+		resize(1280,700);
+		setMinimumSize(1100,650);
+
+		if(settings_.contains("window/geometry"))
+		{
+			restoreGeometry(settings_.value("window/geometry").toByteArray());
+		}
+
+		auto *op = new QVBoxLayout(operation);
+		op->setContentsMargins(8,8,8,8);
+
+		role_->addItems({"CQ","S&P"});
+		role_->setCurrentIndex(1);
+		role_->hide();
+
+		auto *controls = new QHBoxLayout;
+		callCq_->setMinimumSize(130,62);
+		callCq_->setStyleSheet("QPushButton{background:#1c65e1;color:white;border:1px solid #1c65e1;font-weight:bold;padding:10px 18px;} QPushButton:disabled{background:#c0cfe6;border-color:#c0cfe6;}");
+		controls->addWidget(callCq_);
+		auto *frequencyCard = new QWidget;
+		auto card = new QGridLayout(frequencyCard);
+
+		frequencyCard->setStyleSheet("QWidget{background:white;border:1px solid #d2dae2;}");
+		card->addWidget(new QLabel("Initial speed"),0,0);
+		card->addWidget(new QLabel("Band preset"),0,1);
+		card->addWidget(new QLabel("Dial frequency"),0,2);
+
+		for (auto speed:speeds)
+		{
+			profile_->addItem(QString("%1 (%2 s)").arg(Misc::text(speedName(speed))).arg(frameSeconds(speed),0,'f',2));
+		}
+
+		profile_->setCurrentIndex(std::clamp(settings_.value("speed",0).toInt(),0,3));
+		preferred_->addItems({"Weaker signals","Fastest modes","Strongest SNR","Random"});
+		preferred_->setCurrentIndex(std::clamp(settings_.value("preferred",1).toInt(),0,3));
+		preferred_->setMinimumWidth(175); card->addWidget(preferred_,1,0);
+		preset_->addItems({"20m - 14077 kHz","Custom"});
+		preset_->setCurrentIndex(settings_.value("preset",0).toInt());
+		card->addWidget(preset_,1,1);
+		dial_->setText(settings_.value("dialKhz","14077.000").toString());
+		dial_->setMaximumWidth(110);
+		card->addWidget(dial_,1,2);
+		controls->addWidget(frequencyCard);
+		controls->addStretch();
+		sessionState_->setMinimumSize(190,44);
+		sessionState_->setAlignment(Qt::AlignCenter);
+		controls->addWidget(sessionState_);
+		radioStart_->setMinimumHeight(44);
+		start_->setMinimumHeight(44);
+		controls->addWidget(radioStart_);
+		controls->addWidget(start_);
+		op->addLayout(controls);
+
+		auto *upper = new QSplitter(Qt::Vertical);
+		upper->setHandleWidth(6);
+		upper->addWidget(waterfall_);
+		auto *activity = new QSplitter(Qt::Horizontal);
+		activity->setHandleWidth(6);
+		activity->addWidget(cq_);
+		activity->addWidget(qso_);
+		activity->addWidget(events_);
+		activity->setSizes({settings_.value("split/cq",430).toInt(),settings_.value("split/qso",620).toInt(),0});
+		connect(activity,&QSplitter::splitterMoved,this,[this,activity](int,int)
+		{
+			const auto sizes = activity->sizes();
+			settings_.setValue("split/cq",sizes.value(0));
+			settings_.setValue("split/qso",sizes.value(1));
+		});
+
+		upper->addWidget(activity);
+		upper->setSizes({settings_.value("split/waterfall",330).toInt(),settings_.value("split/activity",280).toInt()});
+		connect(upper,&QSplitter::splitterMoved,this,[this,upper](int,int)
+		{
+			settings_.setValue("split/waterfall",upper->sizes().value(0));
+			settings_.setValue("split/activity",upper->sizes().value(1));
+		});
+		op->addWidget(upper,1);
+
+		setupTable(cq_,{"Caller","QRG","SNR","Speed","BW"});
+		setupTable(qso_,{"Station","QRG (Hz)","Status","Speed","Snt","Rcv","Elapsed"});
+		setupTable(events_,{"Time (s)","Type","Station","QRG (Hz)","SNR"});
+
+		qso_->horizontalHeader()->setStretchLastSection(true);
+		cq_->horizontalHeader()->setStretchLastSection(true);
+		auto *statusBar = new QHBoxLayout;
+		statusBar->addWidget(metrics_,1);
+		statusBar->addWidget(elapsed_);
+		elapsed_->hide();
+		op->addLayout(statusBar);
+		status_->setFrameStyle(QFrame::StyledPanel|QFrame::Plain);
+		status_->setContentsMargins(4,3,4,3);
+		op->addWidget(status_);
+		op->addWidget(listen_);
+
+		connect(preset_,qOverload<int>(&QComboBox::currentIndexChanged),this,[this](int index)
+		{
+			settings_.setValue("preset",index);
+			if(index==0)
+			{
+				dial_->setText("14077.000");
+			}
+		});
+
+		connect(dial_,&QLineEdit::textEdited,this,[this]
+		{
+			if(preset_->currentIndex()!=1)
+			{
+				preset_->setCurrentIndex(1);
+			}
+		});
+		connect(dial_,&QLineEdit::editingFinished,this,[this]
+		{
+			bool ok = false;
+			if(auto hz = dialFrequencyHz(&ok))
+			{
+				settings_.setValue("dialKhz",dial_->text());
+				if(radio_)
+				{
+					if(transmitter_.busy()||rig_.busy())
+					{
+						status_->setText("Wait until transmission is idle before retuning.");
+						return;
+					}
+					rig_.request(quint16(port_->value()),hz,[this](qint64 actual,QString error)
+					{
+						if(!error.isEmpty())
+						{
+							status_->setText(error);
+						}
+						else
+						{
+							verifiedHz_ = actual;
+							sessionHz_ = actual;
+							status_->setText(QString("Retuned radio to %1 Hz.").arg(actual));
+						}
+					});
+				}
+			}
+			else if(!dial_->text().trimmed().isEmpty())
+			{
+				status_->setText("Enter a valid dial frequency in kHz.");
+			}
+		});
+		auto *options = new QWidget;
+		tabs->addTab(options,"Settings");
+		auto *form = new QFormLayout(options);
+		callsign_->setText(settings_.value("callsign","LB5SH").toString());
+		callsign_->setMaxLength(20);
+		form->addRow("Callsign",callsign_);
+		locator_->setText(settings_.value("locator").toString());
+		locator_->setMaxLength(6);
+		form->addRow("Locator (4 or 6 characters)",locator_);
+		form->addRow("Startup speed",profile_);
+
+		connect(preferred_,&QComboBox::currentIndexChanged,this,[this](int index)
+		{
+			settings_.setValue("preferred",index);
+			if(radio_)
+			{
+				radio_->setPreference(callerPreference());
+			}
+		});
+
+		workDupes_->setChecked(settings_.value("workDupes",true).toBool());
+		form->addRow(workDupes_);
+		connect(workDupes_,&QCheckBox::toggled,this,[this](bool checked)
+		{
+			settings_.setValue("workDupes",checked);
+		});
+		simultaneous_->setChecked(settings_.value("v6Simultaneous",true).toBool());
+		form->addRow(simultaneous_);
+		connect(simultaneous_,&QCheckBox::toggled,this,[this](bool checked)
+		{
+			settings_.setValue("v6Simultaneous",checked);
+		});
+
+		spin(form,"Fake callers",callers_,1,100,40);
+		spin(form,"Simulation speed (x)",pace_,1,20,1);
+		spin(form,"QRM (%)",qrm_,0,100,3);
+		spin(form,"QRN (%)",qrn_,0,100,5);
+		spin(form,"QSB depth (dB)",qsb_,0,30,8);
+		spin(form,"Caller spread (Hz)",band_,500,2600,2400);
+		spin(form,"Queue size",queueSize_,1,27,settings_.value("queueSize",10).toInt());
+		spin(form,"Max retries",retries_,0,10,3);
+		spin(form,"CQ timeout (s)",invitationSeconds_,30,180,settings_.value("invitationSeconds",30).toInt());
+
+		auto *audio = new QWidget;
+		tabs->addTab(audio,"Audio");
+		auto *af = new QFormLayout(audio);
+		txDevice_->addItem("Select a dedicated radio output");
+		devices_ = QMediaDevices::audioOutputs();
+
+		for (const auto& d:devices_)
+		{
+			device_->addItem(d.description());
+			txDevice_->addItem(d.description());
+		}
+
+		const auto def = devices_.indexOf(QMediaDevices::defaultAudioOutput());
+		if (def>=0)
+		{
+			device_->setCurrentIndex(int(def));
+		}
+
+		af->addRow("Speaker output",device_);
+		af->addRow("Radio TX output",txDevice_);
+		inputDevices_ = QMediaDevices::audioInputs();
+		for (const auto& d:inputDevices_)
+		{
+			inputDevice_->addItem(d.description());
+		}
+		const auto defaultInput = inputDevices_.indexOf(QMediaDevices::defaultAudioInput());
+		if (defaultInput>=0)
+		{
+			inputDevice_->setCurrentIndex(int(defaultInput));
+		}
+		af->addRow("Receiver input",inputDevice_);
+		auto *rigTab = new QWidget;
+		tabs->addTab(rigTab,"Rig");
+		auto *rf = new QFormLayout(rigTab);
+		spin(rf,"Local rigctld port",port_,1,65535,settings_.value("rigPort",4532).toInt());
+
+		connect(port_,&QSpinBox::valueChanged,this,[this]
+		{
+			verifiedHz_.reset();
+		});
+
+		auto *read = new QPushButton("Read frequency");
+		auto *tune = new QPushButton("Tune and verify");
+		rf->addRow(read,tune);
+		auto *retryPtt = new QPushButton("Retry failed PTT OFF");
+		rf->addRow(retryPtt);
+
+		connect(retryPtt,&QPushButton::clicked,this,[this]
+		{
+			if (transmitter_.faulted())
+			{
+				transmitter_.retryUnkey();
+				status_->setText("Retrying PTT OFF. Check the radio.");
+			}
+		});
+
+		auto *rigStatus = new QLabel("Start Hamlib rigctld separately on this computer.");
+		rigStatus->setWordWrap(true);
+		rf->addRow(rigStatus);
+		const auto request = [ this,read,tune,rigStatus](bool tuneRequested)
+		{
+			if (daemon_.starting())
+			{
+				rigStatus->setText("Wait for rigctld to start.");
+				return;
+			}
+
+			if (radio_ || transmitter_.busy() || (tuneRequested && sim_))
+			{
+				rigStatus->setText("Stop the active session before accessing the rig.");
+				return;
+			}
+
+			const auto entered = dialFrequencyHz();
+
+			if(tuneRequested && !entered)
+			{
+				rigStatus->setText("Enter a valid dial frequency on the Operation tab.");
+				return;
+			}
+
+			const auto target = tuneRequested ? entered : std::nullopt;
+			const auto port = port_->value();
+			verifiedHz_.reset();
+			settings_.setValue("rigPort",port);
+			read->setEnabled(false);
+			tune->setEnabled(false);
+			rigStatus->setText("Waiting for rigctld...");
+			rig_.request(quint16(port),target,[this,port,target,read,tune,rigStatus](qint64 hz,QString error)
+			{
+				read->setEnabled(true);
+				tune->setEnabled(true);
+				if (!error.isEmpty())
+				{
+					rigStatus->setText(error);
+				}
+				else if (port != port_->value())
+				{
+					rigStatus->setText("Rig port changed. Read the frequency again.");
+				}
+				else if (target && hz != *target)
+				{
+					rigStatus->setText(QString("Requested %1 Hz, but the rig reports %2 Hz.").arg(*target).arg(hz));
+				}
+				else
+				{
+					verifiedHz_ = hz;
+					rigStatus->setText(QString("Rig frequency: %1 Hz").arg(hz));
+				}
+			});
+		};
+
+		connect(read,&QPushButton::clicked,this,[request]
+		{
+			request(false);
+		});
+
+		connect(tune,&QPushButton::clicked,this,[request]
+		{
+			request(true);
+		});
+
+		auto *program = new QLineEdit(settings_.value("daemon/program","rigctld").toString());
+		rf->addRow("rigctld executable",program);
+		auto *model = new QSpinBox;
+		spin(rf,"Hamlib model ID",model,1,999999,settings_.value("daemon/model",1).toInt());
+		model->setToolTip("Use rigctl -l to find your radio's model ID. ID 1 is Hamlib Dummy.");
+		auto *serial = new QLineEdit(settings_.value("daemon/device").toString());
+		serial->setPlaceholderText("Rig default (or enter COM3 / a serial device path)");
+		rf->addRow("Radio serial device",serial);
+		auto *baud = new QComboBox;
+		baud->addItems(
+		{
+			"Rig default",
+			"1200",
+			"2400",
+			"4800",
+			"9600",
+			"19200",
+			"38400",
+			"57600",
+			"115200",
+			"230400"
+		});
+		baud->setCurrentIndex(std::max(0,baud->findText(settings_.value("daemon/baud").toString())));
+		rf->addRow("Baud rate",baud);
+
+		auto *config = new QLineEdit(settings_.value("daemon/serialConfig").toString());
+		config->setPlaceholderText("Optional Hamlib settings, e.g. data_bits=8,stop_bits=1");
+		rf->addRow("Serial configuration",config);
+		auto *manage = new QPushButton("Start and test rigctld");
+		rf->addRow(manage);
+
+		connect(manage,&QPushButton::clicked,this,[this,manage,program,model,serial,baud,config,rigStatus]
+		{
+			if (radio_ || transmitter_.busy() || rig_.busy())
+			{
+				rigStatus->setText("Stop the active radio session or wait for the current command.");
+				return;
+			}
+			if (daemon_.starting())
+			{
+				rigStatus->setText("Wait for rigctld to finish starting.");
+				return;
+			}
+			if (daemon_.active())
+			{
+				daemon_.stop();
+				verifiedHz_.reset();
+				manage->setText("Start and test rigctld");
+				rigStatus->setText("Stopped the managed rigctld.");
+				return;
+			}
+
+			const auto executable = program->text().trimmed();
+			if (executable.isEmpty())
+			{
+				rigStatus->setText("Enter a rigctld executable name or path.");
+				return;
+			}
+			const auto port = port_->value();
+			settings_.setValue("rigPort",port);
+			settings_.setValue("daemon/program",executable);
+			settings_.setValue("daemon/model",model->value());
+			settings_.setValue("daemon/device",serial->text().trimmed());
+			settings_.setValue("daemon/baud",baud->currentText());
+			settings_.setValue("daemon/serialConfig",config->text().trimmed());
+
+			QStringList args{"-m",QString::number(model->value())};
+			if (!serial->text().trimmed().isEmpty())
+			{
+				args << "-r" << serial->text().trimmed();
+			}
+
+			if (baud->currentIndex()>0)
+			{
+				args << "-s" << baud->currentText();
+			}
+
+			if (!config->text().trimmed().isEmpty())
+			{
+				args << "-C" << config->text().trimmed();
+			}
+
+			verifiedHz_.reset();
+			manage->setEnabled(false);
+			rigStatus->setText("Starting and testing Hamlib rigctld...");
+			daemon_.start(executable,args,quint16(port),[this,manage,rigStatus,port](qint64 hz,QString error)
+			{
+				manage->setEnabled(true);
+				if (!error.isEmpty())
+				{
+					rigStatus->setText(error);
+					return;
+				}
+				manage->setText("Stop managed rigctld");
+
+				if (port!=port_->value())
+				{
+					rigStatus->setText("Managed rigctld is running on port "+QString::number(port)+". Select that port to use it.");
+					return;
+				}
+
+				verifiedHz_ = hz;
+				rigStatus->setText(QString("Connected: rig reports %1 Hz.").arg(hz));
+			},
+			[this,manage,rigStatus](QString error)
+			{
+				verifiedHz_.reset();
+				manage->setText("Start and test rigctld");
+				rigStatus->setText(error);
+
+				if (radio_)
+				{
+					stop();
+					status_->setText(error);
+				}
+			});
+		});
+
+		connect(start_,&QPushButton::clicked,this,[this]
+		{
+			if(sim_)
+			{
+				stop();
+			}
+			else
+			{
+				role_->setCurrentIndex(1);
+				begin();
+			}
+		});
+
+		connect(stop_,&QPushButton::clicked,this,[this]
+		{
+			stop();
+		});
+
+		connect(receive_,&QPushButton::clicked,this,[this]
+		{
+			beginInput();
+		});
+
+		connect(radioStart_,&QPushButton::clicked,this,[this]
+		{
+			role_->setCurrentIndex(1);
+			const auto target = dialFrequencyHz();
+			if(!target)
+			{
+				status_->setText("Enter a valid dial frequency in kHz before connecting.");
+				return;
+			}
+			status_->setText("Connecting: setting USB Packet mode and verifying the dial frequency...");
+			rig_.requestPacket(quint16(port_->value()),target,[this](qint64 hz,QString error)
+			{
+				if(!error.isEmpty())
+				{
+					status_->setText(error);
+					return;
+				}
+				verifiedHz_ = hz;
+				beginInput(true);
+			});
+		});
+
+		connect(reset_,&QPushButton::clicked,this,[this]
+		{
+			stop();
+			clear();
+			if (!transmitter_.busy())
+			{
+				status_->setText("Ready");
+			}
+		});
+
+		connect(listen_,&QCheckBox::toggled,this,[this]
+		{
+			updateMonitor();
+		});
+
+		connect(pace_,&QSpinBox::valueChanged,this,[this]
+		{
+			updateMonitor();
+		});
+
+		connect(device_,&QComboBox::currentIndexChanged,this,[this]
+		{
+			updateMonitor();
+		});
+
+		connect(callCq_,&QPushButton::clicked,this,[this]
+		{
+			if(transmitter_.busy() || work_.valid())
+			{
+				status_->setText("Wait until the current transmission finishes before changing mode.");
+				return;
+			}
+			const bool wasLive = bool(radio_);
+			const int next = role_->currentIndex()==0?1:0;
+			stop();
+			role_->setCurrentIndex(next);
+			if(wasLive)
+			{
+				beginInput(true,true);
+			}
+			else
+			{
+				begin({},true);
+			}
+		});
+
+		connect(cq_,&QTableWidget::cellDoubleClicked,this,[this](int row,int)
+		{
+			if ((!sim_ && !radio_) || !cq_->item(row,0))
+			{
+				return;
+			}
+
+			const auto id = std::uint16_t(cq_->item(row,0)->data(Qt::UserRole).toUInt());
+
+			if(!id)
+			{
+				return;
+			}
+
+			pendingTarget_ = id;
+			queuedCalls_.insert(cq_->item(row,0)->text());
+
+			if(role_->currentIndex()!=1)
+			{
+				const bool wasLive = bool(radio_);
+				const auto wanted = id;
+				const auto call = cq_->item(row,0)->text();
+				stop();
+
+				role_->setCurrentIndex(1);
+				if(wasLive)
+				{
+					beginInput(true,true);
+				}
+				else
+				{
+					begin({},true);
+				}
+				pendingTarget_ = wanted;
+				selected_.push_back(wanted);
+				queuedCalls_.insert(call);
+			}
+			else
+			{
+				if(std::find(selected_.begin(),selected_.end(),id)==selected_.end())
+				{
+					selected_.push_back(id);
+				}
+				status_->setText("S&P: added "+cq_->item(row,0)->text()+" to the queue.");
+			}
+		});
+
+		connect(queueSize_,qOverload<int>(&QSpinBox::valueChanged),this,[this](int value)
+		{
+			settings_.setValue("queueSize",value);
+		});
+
+		updateControls();
+		stop_->setEnabled(false);
+
+		connect(&timer_,&QTimer::timeout,this,[this]
+		{
+			tick();
+		});
+		timer_.start(25);
+	}
+
+	void MainWindow::startSmokeTest()
+	{
+		callsign_->setText("N0DX");
+		role_->setCurrentIndex(0);
+		profile_->setCurrentIndex(0);
+		pace_->setValue(2);
+		begin(1942);
+	}
+
+	bool MainWindow::smokeTestPassed()
+	{
+		for (int row=0;row<events_->rowCount();++row)
+		{
+			if (events_->item(row,1)->text()=="CQ")
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+}
+
+
