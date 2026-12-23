@@ -10,7 +10,7 @@ It was originally intended for DXpeditions, but works just as well for FT8-like 
 - Has four different modes, automatically mixed and matched depending on signal conditions.
 - Automatic frequency hopping, spot with the least amount of noise is always picked.
 - CQs will auto-adjust the calling window to reduce bandwidth usage. Window size is updated and announced in every CQ.
-- Stations running CQ work contacts in batches. Parallel transmits on multiple strong signals, within a 500Hz window.
+- Stations running CQ work contacts in batches sequentally. Parallel QSOs are optional, and require multiple good signals within the same 500Hz window.
 - S&P callers can queue and work CQs sequentally.
 - Brutus is shipped with an embedded simulator with generated RF noise and fake callers.
 - Custom tailored, highly efficient protocol over BPSK; designed for short and efficient contacts.
