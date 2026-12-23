@@ -3,7 +3,7 @@
 
 ## What is Brutus?
 Brutus is an experimental digital mode for amateur radio.
-It was originally intended for DXpedition operations, but can easily be used for other purposes as well.
+It was originally intended for DXpeditions, but works just as well for FT8-like contacts.
 
 ## Key features
 - No clock dependencies.
