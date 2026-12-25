@@ -1,5 +1,7 @@
 #pragma once
 
+#include <span>
+
 #include <QString>
 #include <QIODevice>
 #include <QAudio>
