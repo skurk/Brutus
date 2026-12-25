@@ -8,6 +8,12 @@ namespace Brutus
 {
 	QString Monitor::start(const QAudioDevice& device)
 	{
+		const auto err = sink_->error();
+		if (err != QAudio::NoError && err != QAudio::UnderrunError)
+		{
+			return QStringLiteral("Audio output error");
+		}
+
 		stop();
 
 		if (device.isNull())
