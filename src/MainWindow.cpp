@@ -1,3 +1,4 @@
+#include <QDebug>
 #include <QCloseEvent>
 #include <QAudioDevice>
 #include <QAudioSink>
@@ -240,6 +241,7 @@ namespace Brutus
 			rowGeneration_.clear();
 			qso_->setRowCount(0);
 			cq_->setRowCount(0);
+			updateMonitor();
 		}
 		else
 		{
@@ -261,12 +263,11 @@ namespace Brutus
 		stop_->setEnabled(true);
 		role_->setEnabled(false);
 		profile_->setEnabled(false);
-
 		clock_.start();
 		elapsed_->setText("Elapsed: 00:00:00");
 		elapsed_->setVisible(true);
 		current_ = 0;
-		debt_=.25;
+		debt_ = .25;
 
 		updateControls();
 	}
@@ -423,6 +424,7 @@ namespace Brutus
 		input_.stop();
 		inputPending_.clear();
 		selected_.clear();
+		current_ = debt_ = 0;
 
 		updateMonitor();
 
@@ -440,8 +442,6 @@ namespace Brutus
 		status_->setText("Stopped");
 
 		updateControls();
-
-		current_ = debt_ = 0;
 	}
 
 	void MainWindow::clear()
@@ -700,49 +700,61 @@ namespace Brutus
 
 	void MainWindow::tick()
 	{
-		if (pendingTarget_ && std::find(selected_.begin(),selected_.end(),*pendingTarget_)==selected_.end())
+		if(sim_ && !work_.valid() && clock_.isValid())
 		{
-			selected_.push_back(*pendingTarget_);
-		}
-
-		const auto expiryNow = QDateTime::currentMSecsSinceEpoch();
-		for(int row=cq_->rowCount()-1;row>=0;--row)
-		{
-			if(cq_->item(row,0) && expiryNow-cq_->item(row,0)->data(Qt::UserRole+1).toLongLong()>=60000)
+			debt_ = std::min(1., debt_ + clock_.restart()/1000.*pace_->value());
+			if(debt_>=.25)
 			{
-				cq_->removeRow(row);
+				const auto next = current_ + .25;
+				const auto selected = selected_;
+				selected_.clear();
+				auto sim = sim_;
+				work_ = std::async(std::launch::async, [sim, next, selected]()
+				{
+					return sim->advance(next, selected);
+				});
 			}
 		}
 
-		if (sim_ && clock_.isValid())
-		{
-			elapsed_->setText("Elapsed: "+formatDuration(sessionStarted_.msecsTo(QDateTime::currentDateTimeUtc())));
-		}
-
-		if (work_.valid() && work_.wait_for(std::chrono::seconds(0))==std::future_status::ready)
+		if(work_.valid() && work_.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
 		{
 			try
 			{
 				const auto s = work_.get();
-
-				if (sim_)
+				if(sim_)
 				{
 					current_ = s.elapsed;
-					debt_ = std::max(0.,debt_-.25);
-
-					if (listen_->isChecked() && pace_->value()==1)
+					debt_ = std::max(0., debt_-.25);
+					if(listen_->isChecked() && pace_->value()==1)
 					{
-						if (monitorRunning_)
+						if(monitorRunning_)
 						{
 							playback_.append(s.pcm);
 						}
 						else
 						{
-							reserve_.insert(reserve_.end(),s.pcm.begin(),s.pcm.end());
-							if (reserve_.size()>=3*sampleRate/4)
+							reserve_.insert(reserve_.end(), s.pcm.begin(), s.pcm.end());
+							if(reserve_.size() >= 3*sampleRate/4)
 							{
-								const auto error = playback_.start(devices_.value(device_->currentIndex()));
-								if (error.isEmpty())
+								if(devices_.isEmpty())
+								{
+									devices_ = QMediaDevices::audioOutputs();
+									for(const auto &d:devices_)
+									{
+										device_->addItem(d.description());
+										txDevice_->addItem(d.description());
+									}
+									if(!devices_.isEmpty())
+									{
+										const auto def = devices_.indexOf(QMediaDevices::defaultAudioOutput());
+										device_->setCurrentIndex(def >= 0 ? int(def) : 0);
+									}
+								}
+								const auto dev = device_->currentIndex() >= 0
+										? devices_.value(device_->currentIndex())
+										: QMediaDevices::defaultAudioOutput();
+								const auto error = playback_.start(dev);
+								if(error.isEmpty())
 								{
 									monitorRunning_ = true;
 									playback_.append(reserve_);
@@ -750,172 +762,93 @@ namespace Brutus
 								}
 								else
 								{
+									qWarning() << "playback_.start failed: " << error;
+									reserve_.clear();
 									listen_->setChecked(false);
 									status_->setText(error);
 								}
-							}
+							}	
 						}
 					}
 					showStep(s);
 				}
-				else if (radio_)
-				{
-					if (!transmitter_.busy())
-					{
-						radio_->observe(s.pcm);
-					}
-
-					auto result = radio_->advance(s.elapsed,s.frames,std::exchange(selected_,{}));
-					transmitter_.append(std::move(result.transmissions));
-					auto &display = result.display;
-					display.pcm = s.pcm;
-
-					if (const auto *tx = transmitter_.active())
-					{
-						display.ownHz = tx->hz;
-						display.ownWidth = int(std::ceil((1+rollOff)*sampleRate/symbolSamples(tx->speed)));
-					}
-
-					if (transmitter_.busy())
-					{
-						std::erase_if(display.updates,[&](const Update& update)
-						{
-							if (update.activity!=Activity::complete)
-							{
-								return false;
-							}
-							pendingCompletion_.push_back(update);
-							return true;
-						});
-					}
-					else
-					{
-						display.updates.insert(display.updates.begin(),pendingCompletion_.begin(),pendingCompletion_.end());
-						pendingCompletion_.clear();
-					}
-					showStep(display);
-				}
-				else if (live_)
-				{
-					waterfall_->append(s.pcm,0,0);
-					for (const auto &f:s.frames)
-					{
-						line(events_,{QString::number(f.endSeconds,'f',2),Misc::text(f.isSignoff()?"73":kindName(f.kind())),Misc::text(f.callsign()),QString::number(f.carrierHz),QString::number(f.snr)});
-					}
-
-					liveFrames_ += int(s.frames.size());
-					metrics_->setText(QString("Live frames decoded: %1    Audio time: %2 s").arg(liveFrames_).arg(s.elapsed,0,'f',1));
-				}
 			}
-			catch (const std::exception& e)
+			catch(const std::exception &e)
 			{
 				stop();
-				status_->setText(Misc::text(e.what()));
+				status_->setText(QString::fromUtf8(e.what()));
 			}
 		}
 
 		if (live_)
 		{
-			if (input_.failed())
-			{
-				stop();
-				status_->setText("Audio input stopped: device stalled or disconnected.");
-				return;
-			}
-			auto pcm = input_.take();
+			std::vector<std::int16_t> audio;
+			audio.swap(inputPending_);
 
-			if (!pcm.empty())
+			if(!audio.empty())
 			{
-				captureWatch_.restart();
-			}
-
-			if (captureWatch_.elapsed()>1500)
-			{
-				stop();
-				status_->setText("Audio input stopped producing samples.");
-				return;
-			}
-
-			captureSamples_ += std::int64_t(pcm.size());
-
-			if (radio_)
-			{
-				if (transmitter_.busy())
+				current_ += double(audio.size())/sampleRate;
+				SimulationStatus step;
+				step.elapsed = current_;
+				step.pcm = audio;
+				live_->feed(audio, [&](const Frame &f)
 				{
-					std::fill(pcm.begin(),pcm.end(),0);
-				}
-				transmitter_.service(double(captureSamples_)/sampleRate);
+					step.frames.push_back(f);
+				});
 
-				if (!live_)
+				if(listen_->isChecked())
 				{
-					return;
-				}
-			}
-
-			inputPending_.insert(inputPending_.end(),pcm.begin(),pcm.end());
-
-			if (inputPending_.size()>2*sampleRate)
-			{
-				stop();
-				status_->setText("Audio input stopped: the decoder could not keep up.");
-				return;
-			}
-
-			if (!work_.valid() && inputPending_.size()>=1200)
-			{
-				receivedSamples_ += std::int64_t(inputPending_.size());
-				work_ = std::async(std::launch::async,
-					[
-						receiver = live_,
-						data = std::exchange(inputPending_, {}),
-						elapsed = double(receivedSamples_)/sampleRate
-					]() mutable
+					if(monitorRunning_)
 					{
-						SimulationStatus block;
-						block.elapsed = elapsed;
-						block.pcm = std::move(data);
-						receiver->feed(block.pcm,[&](const Frame& f)
-						{
-							block.frames.push_back(f);
-						});
-						return block;
+						playback_.append(audio);
 					}
-				);
+					else
+					{
+						reserve_.insert(reserve_.end(), audio.begin(), audio.end());
+						if(reserve_.size() >= sampleRate/8)
+						{
+							const auto dev = device_->currentIndex() >= 0
+									? devices_.value(device_->currentIndex())
+									: QMediaDevices::defaultAudioOutput();
+							const auto error = playback_.start(dev);
+							if(error.isEmpty())
+							{
+								monitorRunning_ = true;
+								playback_.append(reserve_);
+								reserve_.clear();
+							}
+							else
+							{
+								qWarning() << "Live playback_.start failed: " << error;
+								reserve_.clear();
+								listen_->setChecked(false);
+								status_->setText(error);
+							}
+						}
+					}
+				}
+				showStep(step);
 			}
-			return;
 		}
 
-		if (!sim_)
+		if(sim_ || live_)
 		{
-			const bool ready = !work_.valid() && !transmitter_.settling();
-			start_->setEnabled(ready);
-			receive_->setEnabled(ready);
-			radioStart_->setEnabled(ready && !transmitter_.faulted());
-			return;
+			const auto ms = qint64(std::llround(current_*1000));
+			const auto totalSeconds = ms/1000;
+			const auto hours = totalSeconds/3600;
+			const auto minutes = (totalSeconds/60)%60;
+			const auto seconds = totalSeconds%60;
+			elapsed_->setText(QString("Elapsed: %1:%2:%3")
+					.arg(hours,2,10,QChar('0'))
+					.arg(minutes,2,10,QChar('0'))
+					.arg(seconds,2,10,QChar('0')));
 		}
 
-		if (!playback_.pump())
+		if(listen_->isChecked() && !playback_.pump())
 		{
+			qWarning() << "playback_.pump() returned false";
 			listen_->setChecked(false);
 			status_->setText("Audio output stopped: device stalled or disconnected.");
-		}
-
-		debt_ = std::min(4.,debt_+clock_.restart()*.001*pace_->value());
-		if (!work_.valid() && debt_>=.25)
-		{
-			const auto next = current_+.25;
-			work_ = std::async(std::launch::async,
-				[
-					sim = sim_,
-					next,
-					pref = callerPreference(),
-					selected = std::exchange(selected_,{})
-				]
-				{
-					sim->setPreference(pref);
-					return sim->advance(next,selected);
-				}
-			);
 		}
 	}
 
@@ -1075,7 +1008,7 @@ namespace Brutus
 				settings_.setValue("dialKhz",dial_->text());
 				if(radio_)
 				{
-					if(transmitter_.busy()||rig_.busy())
+					if(!sim_ && (transmitter_.busy() || rig_.busy()))
 					{
 						status_->setText("Wait until transmission is idle before retuning.");
 						return;
@@ -1155,24 +1088,27 @@ namespace Brutus
 			txDevice_->addItem(d.description());
 		}
 
-		const auto def = devices_.indexOf(QMediaDevices::defaultAudioOutput());
-		if (def>=0)
+		if(!devices_.isEmpty())
 		{
-			device_->setCurrentIndex(int(def));
+			const auto def = devices_.indexOf(QMediaDevices::defaultAudioOutput());
+			device_->setCurrentIndex(def >= 0 ? int(def) : 0);
 		}
 
 		af->addRow("Speaker output",device_);
 		af->addRow("Radio TX output",txDevice_);
+
 		inputDevices_ = QMediaDevices::audioInputs();
 		for (const auto& d:inputDevices_)
 		{
 			inputDevice_->addItem(d.description());
 		}
-		const auto defaultInput = inputDevices_.indexOf(QMediaDevices::defaultAudioInput());
-		if (defaultInput>=0)
+
+		if(!inputDevices_.isEmpty())
 		{
-			inputDevice_->setCurrentIndex(int(defaultInput));
+			const auto defaultInput = inputDevices_.indexOf(QMediaDevices::defaultAudioInput());
+			inputDevice_->setCurrentIndex(defaultInput >= 0 ? int(defaultInput) : 0);
 		}
+
 		af->addRow("Receiver input",inputDevice_);
 		auto *rigTab = new QWidget;
 		tabs->addTab(rigTab,"Rig");

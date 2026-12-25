@@ -68,7 +68,7 @@ namespace Brutus
 			QSpinBox *invitationSeconds_ = new QSpinBox;
 			QSpinBox *port_ = new QSpinBox;
 
-			QCheckBox *listen_ = new QCheckBox("Hear live audio (1x)"); 
+			QCheckBox *listen_ = new QCheckBox("Enable audio monitor"); 
 			QCheckBox *workDupes_ = new QCheckBox("Work dupes");
 			QCheckBox *simultaneous_ = new QCheckBox("Multi-transmit (reports within 500 Hz)");
 

@@ -8,12 +8,6 @@ namespace Brutus
 {
 	QString Monitor::start(const QAudioDevice& device)
 	{
-		const auto err = sink_->error();
-		if (err != QAudio::NoError && err != QAudio::UnderrunError)
-		{
-			return QStringLiteral("Audio output error");
-		}
-
 		stop();
 
 		if (device.isNull())
@@ -30,21 +24,16 @@ namespace Brutus
 			format_ = device.preferredFormat();
 		}
 
-		if (format_.sampleFormat()!=QAudioFormat::Int16 && format_.sampleFormat()!=QAudioFormat::Float &&
-			format_.sampleFormat()!=QAudioFormat::Int32 && format_.sampleFormat()!=QAudioFormat::UInt8)
-		{
-			return QStringLiteral("Unsupported PCM output format.");
-		}
-
-		sink_ = std::make_unique<QAudioSink>(device,format_);
-		sink_->setBufferSize(format_.bytesForDuration(750000));
+		sink_ = std::make_unique<QAudioSink>(device, format_);
 		stream_ = sink_->start();
 
-		if (!stream_ || sink_->error()!=QAudio::NoError)
+		if(!stream_ || (sink_->error() != QAudio::NoError && sink_->error() != QAudio::UnderrunError))
 		{
+			const auto err = sink_ ? int(sink_->error()) : -1;
 			stop();
-			return QStringLiteral("Could not open the selected audio output.");
+			return QStringLiteral("Could not open audio output (error %1).").arg(err);
 		}
+
 		return {};
 	}
 
@@ -52,7 +41,7 @@ namespace Brutus
 	{
 		if (sink_)
 		{
-			sink_->reset();
+			sink_->stop();
 		}
 		stream_ = nullptr;
 		sink_.reset();
@@ -101,22 +90,31 @@ namespace Brutus
 
 	bool Monitor::pump()
 	{
-			if (!stream_)
+			if(!sink_ || !stream_)
 			{
 				return true;
 			}
 
-			if (sink_->error()!=QAudio::NoError || pending_.size()>format_.bytesForDuration(2000000))
+			const auto err = sink_->error();
+
+			if((err != QAudio::NoError && err != QAudio::UnderrunError) ||
+				pending_.size()>format_.bytesForDuration(2000000))
 			{
 				return false;
 			}
 
-			if (pending_.isEmpty() || sink_->bytesFree()<=0)
+			if(pending_.isEmpty())
 			{
 				return true;
 			}
 
-			const auto count = stream_->write(pending_.constData(),std::min<qint64>(pending_.size(),sink_->bytesFree()));
+			const auto freeBytes = sink_->bytesFree();
+			if(freeBytes <= 0)
+			{
+				return true;
+			}
+
+			const auto count = stream_->write(pending_.constData(),std::min<qint64>(pending_.size(),freeBytes));
 
 			if (count<0)
 			{
