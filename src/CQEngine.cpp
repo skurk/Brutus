@@ -8,7 +8,6 @@
 #include "Exchange.h"
 #include "CQEngine.h"
 #include "SearchAndPounceEngine.h"
-#include "Config.h"
 #include "Misc.h"
 
 namespace Brutus
