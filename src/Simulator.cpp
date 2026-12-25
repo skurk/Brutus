@@ -74,14 +74,14 @@ namespace Brutus
 			return std::generate_canonical<double, 53>(rng);
 		}
 
-		double level(const Agent& a) const
+		double level(const Agent &a) const
 		{
 			const double snr = a.pathSnr(now);
-			return std::sqrt(2*.08*.08*(2500./6000.)*std::pow(10,snr/10));
+			return std::sqrt(2*.08*.08*(2500./6000.)*std::pow(10, snr/10));
 		}
 
-		explicit State(SimulationSettings s,unsigned initial) :
-				settings(std::move(s)),rng(initial)
+		explicit State(SimulationSettings s, unsigned initial) :
+				settings(std::move(s)), rng(initial)
 		{
 			if (!validCallsign(settings.callsign))
 			{
@@ -90,12 +90,21 @@ namespace Brutus
 
 			if (!settings.searchAndPounce)
 			{
-				dx = std::make_unique<CQEngine>(settings.callsign,settings.speed,1500,output(true),seed());
-				dx->options(settings.capacity,settings.retries,settings.preference,[this](int width)
-				{
-					return FindNextFrequency::CQ(band,rng,lastDx,width,settings.speed);
-				},{},0,0,settings.simultaneous,settings.workDupes);
-				constexpr std::array<std::string_view,12> names
+				dx = std::make_unique<CQEngine>(settings.callsign, settings.speed, 1500, output(true), seed());
+				dx->options(settings.capacity,
+						settings.retries,
+						settings.preference,
+						[this](int width)
+						{
+							return FindNextFrequency::CQ(band, rng, lastDx, width, settings.speed);
+						},
+						{},
+						0,
+						0,
+						settings.simultaneous,
+						settings.workDupes);
+
+				constexpr std::array<std::string_view, 12> names
 				{
 					"K1ABC",
 					"W2XYZ",
@@ -111,23 +120,37 @@ namespace Brutus
 					"I1CCC"
 				};
 
-				const int n = std::clamp(settings.callers,1,100);
-				const int span = std::clamp(settings.bandwidth,500,2600);
+				const int n = std::clamp(settings.callers, 1, 100);
+				const int span = std::clamp(settings.bandwidth, 500, 2600);
 
-				for (int i=0;i<n;++i)
+				for (int i=0; i<n; ++i)
 				{
 					std::string name = i < int(names.size()) ? std::string(names[i]) :
-						std::string{'W',char('0'+i%10),char('A'+i%26),char('A'+i*7%26),char('A'+i*11%26)};
+						std::string{'W', char('0'+i%10), char('A'+i%26), char('A'+i*7%26), char('A'+i*11%26)};
 
 					int hz = 400+int((i+.5)*span/n);
 
 					if (std::abs(hz-1500) < 60)
 					{
-						hz+=120;
+						hz += 120;
 					}
-					agents.push_back({std::move(name),hz,-16+unit()*20,settings.qsb*(.4+unit()*.6),20+unit()*40,unit()*6.28,1+unit()*40,{},{},unit()*12-6});
+					agents.push_back(
+					{
+						std::move(name),
+						hz,
+						-16+unit()*20,
+						settings.qsb*(.4+unit()*.6),
+						20+unit()*40,
+						unit()*6.28,
+						1+unit()*40,
+						{},
+						{},
+						unit()*12-6
+					});
 				}
-			} else {
+			}
+			else
+			{
 				struct Beacon
 				{
 					const char* name;
@@ -189,17 +212,32 @@ namespace Brutus
 						10.2
 					}
 				};
+
 				agents.reserve(std::size(list));
 
-				for (const auto& b : list)
+				for (const auto &b : list)
 				{
-					auto& a = agents.emplace_back(Agent{b.name,b.hz,-3-unit()*9,3+unit()*4,20+unit()*40,unit()*6.28,0,{},{}});
-					a.beacon = std::make_unique<CQEngine>(a.name,b.speed,b.hz,output(false),seed());
-					a.beacon->options(8,3,WorkPreference::random,{},[this,&a]
+					auto &a = agents.emplace_back(
+						Agent
+						{
+							b.name,
+							b.hz,
+							-3-unit()*9,
+							3+unit()*4,
+							20+unit()*40,
+							unit()*6.28,
+							0,
+							{},
+							{}
+						}
+					);
+
+					a.beacon = std::make_unique<CQEngine>(a.name, b.speed, b.hz, output(false), seed());
+					a.beacon->options(8, 3, WorkPreference::random, {}, [this, &a]
 					{
 						return level(a);
 					},
-					b.offset,b.repeat-2*frameSeconds(b.speed),false,false);
+					b.offset, b.repeat-2*frameSeconds(b.speed), false, false);
 				}
 			}
 		}
@@ -208,48 +246,63 @@ namespace Brutus
 		{
 			return
 			{
-			[this,local](Transmission tx)
-			{
-				tx.start = std::max(now,tx.start);
-				active.push_back({tx,std::llround(tx.start*sampleRate),modulate(tx.packet,tx.speed,tx.hz,0,tx.amplitude,tx.fec,tx.compact),local});
-				++result.sent;
-			},
-			[this,local](Update u)
-			{
-				if (!local)
+				[this, local](Transmission tx)
 				{
-					return;
-				}
-				if (u.activity == Activity::complete)
+					tx.start = std::max(now, tx.start);
+					active.push_back(
+					{
+						tx,
+						std::llround(tx.start*sampleRate),
+						modulate(
+							tx.packet,
+							tx.speed,
+							tx.hz,
+							0,
+							tx.amplitude,
+							tx.fec,
+							tx.compact
+						),
+						local
+					});
+					++result.sent;
+				},
+				[this, local](Update u)
 				{
-					++result.confirmed;
+					if (!local)
+					{
+						return;
+					}
+					if (u.activity == Activity::complete)
+					{
+						++result.confirmed;
+					}
+					if (u.activity == Activity::missed)
+					{
+						++result.missed;
+					}
+					if (u.activity == Activity::ended)
+					{
+						++result.unconfirmed;
+					}
+					if (u.activity == Activity::batch)
+					{
+						++result.batches;
+					}
+					result.updates.push_back(std::move(u));
 				}
-				if (u.activity == Activity::missed)
-				{
-					++result.missed;
-				}
-				if (u.activity == Activity::ended)
-				{
-					++result.unconfirmed;
-				}
-				if (u.activity == Activity::batch)
-				{
-					++result.batches;
-				}
-				result.updates.push_back(std::move(u));
-			}};
+			};
 		}
 
-		int choose(int avoid,int low,int high,Speed speed)
+		int choose(int avoid, int low, int high, Speed speed)
 		{
 			std::vector<int> busy{avoid};
 
-			for(const auto& i:invitations)
+			for(const auto &i:invitations)
 			{
 				busy.push_back(i.hz);
 			}
 
-			for(const auto& a:agents)
+			for(const auto &a:agents)
 			{
 				if(a.caller && !a.caller->finished())
 				{
@@ -257,7 +310,7 @@ namespace Brutus
 				}
 			}
 
-			for(const auto& c:ours)
+			for(const auto &c:ours)
 			{
 				if(!c->finished())
 				{
@@ -265,7 +318,7 @@ namespace Brutus
 				}
 			}
 
-			return FindNextFrequency::SP(band,rng,low,high,speed,busy);
+			return FindNextFrequency::SP(band, rng, low, high, speed, busy);
 		}
 
 		std::vector<std::int16_t> render(double until)
@@ -273,44 +326,49 @@ namespace Brutus
 			const auto end = std::int64_t(until*sampleRate);
 			std::vector<float> mix(end-rendered);
 
-			for (auto& x:mix)
+			for (auto &x:mix)
 			{
 				x = float(noise(noiseRng));
 			}
 
-			for (const auto& s:active)
+			for (const auto &s:active)
 			{
-				const auto last = std::min(end,s.first+std::int64_t(s.wave.size()));
-				for (auto i = std::max(rendered,s.first);i<last;++i)
+				const auto last = std::min(end, s.first+std::int64_t(s.wave.size()));
+				for (auto i = std::max(rendered, s.first); i<last; ++i)
 				{
-					mix[i-rendered]+=s.wave[i-s.first];
+					mix[i-rendered] += s.wave[i-s.first];
 				}
 			}
 
-			std::erase_if(active,[=](const Signal& s)
+			std::erase_if(active, [=](const Signal &s)
 			{
 				return s.first+std::int64_t(s.wave.size())<=end;
 			});
 
 			const auto rnd = [&]
 			{
-				return std::generate_canonical<double,53>(noiseRng);
+				return std::generate_canonical<double, 53>(noiseRng);
 			};
 
 			if (!mix.empty() && rnd()<settings.qrn*.05*mix.size()/sampleRate)
 			{
-				bursts.push_back({rendered+std::int64_t(noiseRng()%mix.size()),40+int(noiseRng()%260),.2+rnd()*.5});
+				bursts.push_back(
+				{
+					rendered+std::int64_t(noiseRng()%mix.size()),
+					40+int(noiseRng()%260),
+					.2+rnd()*.5
+				});
 			}
 
-			for (const auto& b:bursts)
+			for (const auto &b:bursts)
 			{
-				for (auto i=std::max(rendered,b.start);i<std::min(end,b.start+b.length);++i)
+				for (auto i=std::max(rendered, b.start); i<std::min(end, b.start+b.length); ++i)
 				{
-						mix[i-rendered]+=float((2*rnd()-1)*b.level*(1-double(i-b.start)/b.length));
+					mix[i-rendered]+=float((2*rnd()-1)*b.level*(1-double(i-b.start)/b.length));
 				}
 			}
 
-			std::erase_if(bursts,[=](const Burst& b)
+			std::erase_if(bursts,[=](const Burst &b)
 			{
 				return b.start+b.length <= end;
 			});
@@ -318,17 +376,17 @@ namespace Brutus
 			std::vector<std::int16_t> pcm(mix.size());
 			constexpr double tau = 2*std::numbers::pi;
 
-			for (std::size_t i=0;i<mix.size();++i)
+			for (std::size_t i=0; i<mix.size(); ++i)
 			{
 				const double t = (rendered+std::int64_t(i))/double(sampleRate);
 				const double qrm = (std::sin(tau*t/7.3)>.4?std::sin(tau*1150*t):0)+(std::sin(tau*t/11.1+1)>.2?std::sin(tau*2350*t):0);
-				pcm[i] = std::int16_t(30000*std::clamp(mix[i]+settings.qrm*.005*qrm,-1.,1.));
+				pcm[i] = std::int16_t(30000*std::clamp(mix[i]+settings.qrm*.005*qrm,-1., 1.));
 			}
 			rendered = end;
 			return pcm;
 		}
 
-		void hear(const Frame& f)
+		void hear(const Frame &f)
 		{
 			++result.decoded;
 			if (f.kind() == FrameType::call)
@@ -349,17 +407,19 @@ namespace Brutus
 						return;
 					}
 
-					auto it = std::find_if(invitations.begin(),invitations.end(),[=](const Invitation& i)
+					auto it = std::find_if(invitations.begin(), invitations.end(), [=](const Invitation &i)
 					{
 						return i.id == id;
 					});
 
-					const auto agent = std::find_if(agents.begin(),agents.end(),[=](const Agent& a)
+					const auto agent = std::find_if(agents.begin(), agents.end(), [=](const Agent &a)
 					{
 						return std::uint16_t(Misc::stationId(a.name)) == id;
 					});
 
-					std::string resolved = it!=invitations.end()?it->name:agent!=agents.end()?agent->name:name;
+					std::string resolved = it!=invitations.end()
+								? it->name
+								: (agent != agents.end() ? agent->name : name);
 					Invitation item
 					{
 						std::move(resolved),
@@ -388,19 +448,19 @@ namespace Brutus
 				dx->hear(f);
 			}
 
-			for (auto& caller:ours)
+			for (auto &caller:ours)
 			{
 				caller->hear(f);
 			}
 
-			for (auto& a:agents)
+			for (auto &a:agents)
 			{
 				if (a.caller)
 				{
 					auto heard = f;
 					if(f.kind() == FrameType::cq)
 					{
-						heard.snr = int(std::nearbyint(a.pathSnr(f.endSeconds)+a.receiveOffset));
+						heard.snr = int(std::nearbyint(a.pathSnr(f.endSeconds) + a.receiveOffset));
 					}
 					a.caller->hear(heard);
 				}
@@ -412,7 +472,7 @@ namespace Brutus
 			}
 		}
 
-		SimulationStatus advance(double time,std::span<const std::uint16_t> queue)
+		SimulationStatus advance(double time, std::span<const std::uint16_t> queue)
 		{
 			if (!std::isfinite(time) || time < now || time-now > 1)
 			{
@@ -423,22 +483,33 @@ namespace Brutus
 			{
 				for (const auto id:queue)
 				{
-					if (std::any_of(ours.begin(),ours.end(),[=](const auto& c) { return c->targetId()==id && !c->finished(); }))
+					if (std::any_of(ours.begin(), ours.end(), [=](const auto &c) { return c->targetId()==id && !c->finished(); }))
 					{
 						continue;
 					}
 
-					const auto it = std::find_if(invitations.begin(),invitations.end(),[=](const Invitation& i)
+					const auto it = std::find_if(invitations.begin(), invitations.end(), [=](const Invitation &i)
 					{
 						return i.id==id;
 					});
 
 					if (it!=invitations.end())
 					{
-						auto caller = std::make_unique<SearchAndPounceEngine>(settings.callsign,it->name,it->id,0,output(true),seed());
-						caller->prime(it->hz,it->speed,it->batch);
-						caller->options(settings.retries,[this](int avoid,int low,int high,Speed speed){return choose(avoid,low,high,speed);});
-						result.updates.push_back({Activity::localQueued,it->name,it->hz,{},{},it->speed});
+						auto caller = std::make_unique<SearchAndPounceEngine>(settings.callsign, it->name, it->id, 0, output(true), seed());
+						caller->prime(it->hz, it->speed, it->batch);
+						caller->options(settings.retries, [this](int avoid, int low, int high, Speed speed)
+						{
+							return choose(avoid, low, high, speed);
+						});
+						result.updates.push_back(
+						{
+							Activity::localQueued,
+							it->name,
+							it->hz,
+							{},
+							{},
+							it->speed
+						});
 						ours.push_back(std::move(caller));
 					}
 				}
@@ -447,13 +518,12 @@ namespace Brutus
 			result.elapsed = now;
 			result.pcm = render(now);
 			band.observe(result.pcm);
-
-			receiver.feed(result.pcm,[&](const Frame& f)
+			receiver.feed(result.pcm, [&](const Frame &f)
 			{
 				result.frames.push_back(f);
 			});
 
-			for (const auto& f:result.frames)
+			for (const auto &f:result.frames)
 			{
 				hear(f);
 			}
@@ -463,17 +533,17 @@ namespace Brutus
 				dx->step(now);
 			}
 
-			for (auto& caller:ours)
+			for (auto &caller:ours)
 			{
 				caller->step(now);
 			}
 
-			std::erase_if(ours,[](const auto& c)
+			std::erase_if(ours,[](const auto &c)
 			{
 				return c->finished();
 			});
 
-			for (auto& a:agents)
+			for (auto &a:agents)
 			{
 				if (a.beacon)
 				{
@@ -488,39 +558,40 @@ namespace Brutus
 						a.caller.reset();
 						continue;
 					}
-					if (!a.caller && now >= a.resume)
+				}
+				if (!a.caller && now >= a.resume)
+				{
+					auto out = output(false);
+					out.update = [this, &a](Update u)
 					{
-						auto out = output(false);
-						out.update = [this,&a](Update u)
+						if (u.activity == Activity::complete || u.activity == Activity::ended)
 						{
-							if (u.activity == Activity::complete || u.activity == Activity::ended)
-							{
-								a.resume = now+15+unit()*45;
-							}
-						};
-						a.caller = std::make_unique<SearchAndPounceEngine>(a.name,settings.callsign,std::uint16_t(Misc::stationId(settings.callsign)),a.hz,std::move(out),seed());
-						a.caller->options(3,
-						[this](int avoid,int low,int high,Speed speed)
-						{
-							return choose(avoid,low,high,speed);
-						},
-						[this,&a]
-						{
-							return level(a);
-						},settings.retries>0&&rng()%20==0);
-					}
-					if (a.caller)
+							a.resume = now+15+unit()*45;
+						}
+					};
+					a.caller = std::make_unique<SearchAndPounceEngine>(a.name, settings.callsign, std::uint16_t(Misc::stationId(settings.callsign)), a.hz, std::move(out), seed());
+					a.caller->options(3,
+					[this](int avoid, int low, int high, Speed speed)
 					{
-						a.caller->step(now);
-					}
+						return choose(avoid, low, high, speed);
+					},
+					[this, &a]
+					{
+						return level(a);
+					},
+					settings.retries>0 && rng()%20 == 0);
+				}
+				if (a.caller)
+				{
+					a.caller->step(now);
 				}
 			}
-			std::erase_if(invitations,[&](const Invitation& i)
+			std::erase_if(invitations,[&](const Invitation &i)
 			{
 				return now-i.heardAt>settings.invitationSeconds;
 			});
 			result.invitations = invitations;
-			const auto own = std::find_if(active.begin(),active.end(),[&](const Signal& s)
+			const auto own = std::find_if(active.begin(), active.end(),[&](const Signal &s)
 			{
 				return s.local && s.tx.start<=now && s.tx.end()>now;
 			});
@@ -540,7 +611,7 @@ namespace Brutus
 		}
 	};
 
-	Simulator::Simulator(SimulationSettings settings,unsigned seed):state_(std::make_unique<State>(std::move(settings),seed))
+	Simulator::Simulator(SimulationSettings settings, unsigned seed):state_(std::make_unique<State>(std::move(settings), seed))
 	{
 	}
 
@@ -554,8 +625,8 @@ namespace Brutus
 		}
 	}
 
-	SimulationStatus Simulator::advance(double seconds,std::span<const std::uint16_t> queue)
+	SimulationStatus Simulator::advance(double seconds, std::span<const std::uint16_t> queue)
 	{
-		return state_->advance(seconds,queue);
+		return state_->advance(seconds, queue);
 	}
 };
