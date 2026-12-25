@@ -17,7 +17,7 @@ namespace Brutus
 		private:
 			int columns = 450;
 			int rows = 150;
-			static constexpr int fftSize = 4096;
+			static constexpr int fftSize = 2048;
 			QImage image_{columns, rows, QImage::Format_RGB32};
 			int windowHz_{};
 			int windowWidth_{};
