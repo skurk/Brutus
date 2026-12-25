@@ -1,16 +1,38 @@
 #pragma once
 
+#include <QCheckBox>
+#include <QLabel>
+#include <QLineEdit>
+#include <QPushButton>
+#include <QString>
+#include <QTimer>
+#include <QDateTime>
+#include <QComboBox>
+#include <QElapsedTimer>
+#include <QTableWidget>
+#include <QFormLayout>
+#include <QSettings>
 #include <QMainWindow>
 #include <QStringList>
 #include <QCloseEvent>
 #include <QSpinBox>
 #include <QString>
 
+#include <future>
+#include <unordered_set>
+
 #include "SimulatorSettings.h"
 #include "SimulationStatus.h"
 #include "WorkPreference.h"
 #include "Waterfall.h"
 #include "Monitor.h"
+#include "OnAir.h"
+#include "AudioInput.h"
+#include "RigControl.h"
+#include "RigDaemon.h"
+#include "Transmitter.h"
+#include "Simulator.h"
+#include "ADIF.h"
 
 namespace Brutus
 {

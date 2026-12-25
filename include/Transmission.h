@@ -1,6 +1,9 @@
 #pragma once
 
 #include "ModemSettings.h"
+#include "Speed.h"
+#include "Fec.h"
+#include "Packet.h"
 
 namespace Brutus
 {

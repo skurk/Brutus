@@ -16,19 +16,21 @@ namespace Brutus
 	constexpr std::string_view alphabet = " 0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ/";
 	constexpr double pi = std::numbers::pi;
 
-	// Information-bit edges of the deployed v3 matrix. Pin the matrix, not the .NET PRNG.
-	constexpr std::array<std::array<int, 4>, packetBits> edges{
+	// LDPC encoders fixed connection pattern
+	constexpr std::array<std::array<int, 4>, packetBits> edges
 	{
-		{16,22,53,58},{7,36,50,61},{16,26,47,57},{0,30,52,-1},{1,24,45,-1},{11,25,50,-1},{0,-1,-1,-1},
-		{6,19,40,-1},{8,36,51,-1},{21,37,50,-1},{3,-1,-1,-1},{20,22,-1,-1},{15,29,59,-1},{12,19,60,-1},
-		{21,33,45,-1},{37,39,42,-1},{3,23,61,-1},{5,16,41,-1},{17,27,42,57},{13,43,-1,-1},{8,52,55,-1},
-		{5,31,37,-1},{2,43,46,-1},{9,12,47,-1},{28,44,-1,-1},{15,18,35,-1},{6,22,38,-1},{13,31,49,54},
-		{0,40,57,-1},{7,18,43,58},{20,32,46,-1},{4,26,38,-1},{10,32,-1,-1},{1,34,61,-1},{10,29,35,54},
-		{28,29,39,58},{3,32,55,-1},{19,23,-1,-1},{9,21,48,-1},{14,52,53,-1},{14,46,-1,-1},{5,33,44,-1},
-		{8,30,38,54},{2,23,40,-1},{6,24,53,-1},{11,41,56,-1},{2,49,62,-1},{27,36,47,60},{18,51,-1,-1},
-		{9,34,59,-1},{33,34,35,-1},{20,48,51,60},{1,14,48,62},{10,28,56,-1},{15,25,49,-1},{12,17,-1,-1},
-		{4,27,62,-1},{17,30,39,-1},{25,26,55,-1},{4,11,42,-1},{7,31,44,-1},{13,24,41,-1},{45,56,59,-1}
-	}};
+		{
+			{16,22,53,58}, {7,36,50,61},  {16,26,47,57}, {0,30,52,-1},  {1,24,45,-1},  {11,25,50,-1}, {0,-1,-1,-1},
+			{6,19,40,-1},  {8,36,51,-1},  {21,37,50,-1}, {3,-1,-1,-1},  {20,22,-1,-1}, {15,29,59,-1}, {12,19,60,-1},
+			{21,33,45,-1}, {37,39,42,-1}, {3,23,61,-1},  {5,16,41,-1},  {17,27,42,57}, {13,43,-1,-1}, {8,52,55,-1},
+			{5,31,37,-1},  {2,43,46,-1},  {9,12,47,-1},  {28,44,-1,-1}, {15,18,35,-1}, {6,22,38,-1},  {13,31,49,54},
+			{0,40,57,-1},  {7,18,43,58},  {20,32,46,-1}, {4,26,38,-1},  {10,32,-1,-1}, {1,34,61,-1},  {10,29,35,54},
+			{28,29,39,58}, {3,32,55,-1},  {19,23,-1,-1}, {9,21,48,-1},  {14,52,53,-1}, {14,46,-1,-1}, {5,33,44,-1},
+			{8,30,38,54},  {2,23,40,-1},  {6,24,53,-1},  {11,41,56,-1}, {2,49,62,-1},  {27,36,47,60}, {18,51,-1,-1},
+			{9,34,59,-1},  {33,34,35,-1}, {20,48,51,60}, {1,14,48,62},  {10,28,56,-1}, {15,25,49,-1}, {12,17,-1,-1},
+			{4,27,62,-1},  {17,30,39,-1}, {25,26,55,-1}, {4,11,42,-1},  {7,31,44,-1},  {13,24,41,-1}, {45,56,59,-1}
+		}
+	};
 
 	struct Check
 	{
@@ -36,6 +38,9 @@ namespace Brutus
 		int count{};
 	};
 
+    /*
+    ** LDPC parity-check connections table
+    */
 	constexpr auto checks = []
 	{
 		std::array<Check, packetBits> result{};
@@ -60,6 +65,9 @@ namespace Brutus
 		return result;
 	}();
 
+    /*
+    ** Compute CRC from polynominal 0x1021
+    */
 	std::uint16_t crc16(std::uint64_t info)
 	{
 		std::uint16_t crc = 0xffff;
@@ -71,14 +79,21 @@ namespace Brutus
 		return crc;
 	}
 
-	constexpr int polarLength = 128, polarListSize = 16;
-	constexpr std::array<int, 2> punctures{0,1};
+	constexpr int polarLength = 128;
+	constexpr int polarListSize = 16;
+	constexpr std::array<int, 2> punctures {0,1};
 
+    /*
+    ** Marks the two Polar code positions omitted from transmission
+    */
 	bool punctured(int index)
 	{
 		return index == punctures[0] || index == punctures[1];
 	}
 
+    /*
+    ** Convert Gaussian reliability measure and its transformed value
+    */
 	double gaussianPhi(double mean)
 	{
 		if (mean <= 0)
@@ -92,6 +107,9 @@ namespace Brutus
 		return std::clamp(std::sqrt(pi / mean) * std::exp(-mean / 4) * (1 - 10 / (7 * mean)),0.0,1.0);
 	}
 
+    /*
+    ** Inverse converted Gaussian reliability measure and its transformed value
+    */
 	double gaussianPhiInverse(double value)
 	{
 		if (value >= 1)
@@ -121,6 +139,9 @@ namespace Brutus
 		return (lo+hi)/2;
 	}
 
+    /*
+    ** Use Gaussian Phis to estimate the reliability of each synthesized Polar bit-channel
+    */
 	std::vector<double> polarReliabilities(std::span<const double> channelMeans)
 	{
 		if (channelMeans.size() == 1)
@@ -153,6 +174,9 @@ namespace Brutus
 		std::array<int,packetBits> positions{};
 	};
 
+    /*
+    ** Choose the 63 most reliable positions and treat the rest as frozen bits
+    */
 	const PolarDesign& polarDesign()
 	{
 		static const auto design=[]
@@ -194,6 +218,9 @@ namespace Brutus
 		return design;
 	}
 
+    /*
+    ** Lists remaining positions
+    */
 	const std::array<int,codedBits>& polarTransmitPositions()
 	{
 		static const auto positions = []
@@ -212,6 +239,9 @@ namespace Brutus
 		return positions;
 	}
 
+    /*
+    ** Apply the Polar encoder’s XOR butterfly transform
+    */
 	void polarTransform(std::span<std::uint8_t> bits)
 	{
 		for (std::size_t width=1;width<bits.size();width*=2)
@@ -226,6 +256,9 @@ namespace Brutus
 		}
 	}
 
+    /*
+    ** Places packet bits in positions, transforms, punctures and interleave result
+    */
 	std::array<int,codedBits> encodePolarCodeword(Packet packet)
 	{
 		std::array<std::uint8_t,polarLength> u{};
@@ -249,12 +282,18 @@ namespace Brutus
 		return frame;
 	}
 
+    /*
+    ** Combine two log-likelihood values for Polar decoding
+    */
 	double polarF(double a,double b)
 	{
 		const double product = std::tanh(a/2)*std::tanh(b/2);
 		return 2*std::atanh(std::clamp(product,-1+1e-15,1-1e-15));
 	}
 
+    /*
+    ** Cecursively calculate soft evidence for the next bit, using earlier bit decision
+    */
 	double syntheticLlr(std::span<const double> alpha,std::span<const std::uint8_t> prefix,int index)
 	{
 		if (alpha.size() == 1)
@@ -284,18 +323,27 @@ namespace Brutus
 		return syntheticLlr(std::span<const double>(right.data(),half),prefix.subspan(half,std::size_t(index)-half),index-static_cast<int>(half));
 	}
 
+    /*
+    ** Store one candidate sequence and its accumulated likelihood metric
+    */
 	struct PolarPath
 	{
 		std::array<std::uint8_t,polarLength> bits{};
 		double metric{};
 	};
 
+    /*
+    ** Add penalty for choosing a bit given its soft evidence
+    */
 	double branchCost(double llr,std::uint8_t bit)
 	{
 		const double x = bit?llr:-llr;
 		return std::max(0.0,x)+std::log1p(std::exp(-std::abs(x)));
 	}
 
+    /*
+    ** List decoding: keep up to 16 candidate paths, ranked by metric, returns the first passing CRC
+    */
 	std::optional<Packet> decodePolarCodeword(std::span<const double,codedBits> input)
 	{
 		std::array<double,polarLength> channel{};
@@ -351,6 +399,9 @@ namespace Brutus
 		return std::nullopt;
 	}
 
+    /*
+    ** Convert speed to human readable name
+    */
 	std::string_view speedName(Speed speed)
 	{
 		constexpr std::array<std::string_view, 4> names
@@ -363,6 +414,9 @@ namespace Brutus
 		return names.at(static_cast<std::size_t>(speed));
 	}
 
+    /*
+    ** Convert frame type to human readable name
+    */
 	std::string_view kindName(FrameType kind)
 	{
 		constexpr std::array<std::string_view, 9> names
@@ -380,6 +434,9 @@ namespace Brutus
 		return names.at(static_cast<std::size_t>(kind));
 	}
 
+    /*
+    ** Validate callsign (1-7 first characters)
+    */
 	bool validCallsign(std::string_view call)
 	{
 		return !call.empty() && call.size() <= 7 && std::all_of(call.begin(), call.end(), [](char c)
@@ -389,6 +446,9 @@ namespace Brutus
 		});
 	}
 
+    /*
+    ** Encode valid callsign to base38 number
+    */
 	std::uint64_t encodeCallsign(std::string_view call)
 	{
 		if (!validCallsign(call))
@@ -404,6 +464,9 @@ namespace Brutus
 		return value;
 	}
 
+    /*
+    ** Reverse base38 number to valid callsign
+    */
 	std::string decodeCallsign(std::uint64_t value)
 	{
 		std::string call(7, ' ');
@@ -420,6 +483,9 @@ namespace Brutus
 		return call.substr(first, call.find_last_not_of(' ') - first + 1);
 	}
 
+    /*
+    ** Pack message type and payload with CRC appended
+    */
 	std::uint64_t encodePacket(Packet packet)
 	{
 		if (packet.payload > payloadMask || static_cast<unsigned>(packet.type) > 3)
@@ -430,6 +496,9 @@ namespace Brutus
 		return (info << 16) | crc16(info);
 	}
 
+    /*
+    ** Check top bit and CRC, return no packet if validation fails.
+    */
 	std::optional<Packet> decodePacket(std::uint64_t word)
 	{
 		const auto info = word >> 16;
@@ -440,6 +509,9 @@ namespace Brutus
 		return Packet{static_cast<MessageType>(info >> 45), info & payloadMask};
 	}
 
+    /*
+    ** Make 126-bit LDPC codeword, 63 packet bits with 63 parity bits.
+    */
 	std::array<int, codedBits> encodeLdpcRaw(Packet packet)
 	{
 		const auto word = encodePacket(packet);
@@ -463,6 +535,9 @@ namespace Brutus
 		return code;
 	}
 
+    /*
+    ** Select the 82 LDPC bits from compact report
+    */
 	constexpr std::array<int, shortCodedBits> compactPositions = []
 	{
 		std::array<int, shortCodedBits> result{};
@@ -482,6 +557,9 @@ namespace Brutus
 		return result;
 	}();
 
+    /*
+    ** Select and interleave bits from compactPositions
+    */
 	std::array<int, shortCodedBits> encodeShortCodeword(Packet packet)
 	{
 		const auto raw = encodeLdpcRaw(packet);
@@ -493,6 +571,9 @@ namespace Brutus
 		return result;
 	}
 
+    /*
+    ** Encode a full frame using the chosen Polar or LDPC scheme and interleave it
+    */
 	std::array<int, codedBits> encodeCodeword(Packet packet, FecScheme scheme)
 	{
 		if (scheme == FecScheme::polar)
@@ -508,6 +589,9 @@ namespace Brutus
 		return frame;
 	}
 
+    /*
+    ** Runs soft-input min-sum decoding process (up to 60 iterations), then validate CRC
+    */
 	std::optional<Packet> decodeLdpcChannel(std::span<const double, codedBits> input)
 	{
 		std::array<double, codedBits> channel{}, total{};
@@ -583,6 +667,9 @@ namespace Brutus
 		return std::nullopt;
 	}
 
+    /*
+    ** Reverse encodeCodeword path
+    */
 	std::optional<Packet> decodeCodeword(std::span<const double, codedBits> input, FecScheme scheme)
 	{
 		if (scheme == FecScheme::polar)
@@ -598,6 +685,9 @@ namespace Brutus
 		return decodeLdpcChannel(channel);
 	}
 
+    /*
+    ** Reconstruct omitted bits, decode LDPC and check compact-format constraints
+    */
 	std::optional<Packet> decodeShortCodeword(std::span<const double, shortCodedBits> input)
 	{
 		std::array<double, codedBits> channel{};
@@ -617,6 +707,9 @@ namespace Brutus
 		return packet;
 	}
 
+    /*
+    ** Try both full-frame schemes and choose which one to decode
+    */
 	std::optional<Packet> decodeAnyCodeword(std::span<const double,codedBits> input)
 	{
 		const auto polar = decodeCodeword(input,FecScheme::polar);
@@ -642,6 +735,9 @@ namespace Brutus
 		return likelihood(*polar,FecScheme::polar)<=likelihood(*ldpc,FecScheme::ldpc)?polar:ldpc;
 	}
 
+    /*
+    ** Map packet type and and control subtype for FrameType
+    */
 	FrameType Frame::kind() const
 	{
 		switch (packet.type)
@@ -671,6 +767,9 @@ namespace Brutus
 		return FrameType::unknown;
 	}
 
+    /*
+    ** Extract callsign from CQ, CALL, or ID frames. For other types return empty string.
+    */
 	std::string Frame::callsign() const
 	{
 		if (kind() == FrameType::call || kind() == FrameType::cq)
@@ -684,11 +783,17 @@ namespace Brutus
 		return {};
 	}
 
+    /*
+    ** Identify RR on payloads marked 73
+    */
 	bool Frame::isSignoff() const
 	{
 		return kind() == FrameType::rogerReport && (packet.payload & 1ULL) != 0;
 	}
 
+    /*
+    ** Build raised-cosine pulse-shaping coefficients for one symbol
+    */
 	std::vector<double> detail::pulse(int sps)
 	{
 		const int half = 4 * sps;
@@ -706,6 +811,9 @@ namespace Brutus
 		return result;
 	}
 
+    /*
+    ** Convert packet into modulated audio for transmission
+    */
 	std::vector<float> modulate(Packet packet, Speed speed, double centerHz, double phase, double amplitude, FecScheme scheme, bool compact)
 	{
 		const int sps = symbolSamples(speed), count = frameSamples(speed, compact), symbolCount = compact ? shortSymbols : symbols;
@@ -752,7 +860,7 @@ namespace Brutus
 			return result;
 		}();
 	
-		const auto& shape = pulses[static_cast<int>(speed)];
+		const auto &shape = pulses[static_cast<int>(speed)];
 		const int half = static_cast<int>(shape.size()) / 2;
 		std::vector<float> audio(count);
 

@@ -3,6 +3,7 @@
 #include <QAudioSink>
 #include <QBuffer>
 #include <QElapsedTimer>
+#include <QString>
 #include <algorithm>
 #include <cmath>
 #include <deque>
@@ -10,11 +11,22 @@
 
 #include "Exchange.h"
 #include "RigControl.h"
-#include "Transmitter.h"
+#include "Transmission.h"
+#include "Packet.h"
 
 class Transmitter {
 	using Transmission = Brutus::Transmission;
-	enum class State { idle, keying, leading, playing, unkeying, fault };
+
+	enum class State
+	{
+		idle,
+		keying,
+		leading,
+		playing,
+		unkeying,
+		fault
+	};
+
 	RigControl rig_;
 	QBuffer pcm_;
 	std::unique_ptr<QAudioSink> sink_;
@@ -25,7 +37,7 @@ class Transmitter {
 	std::function<void(QString)> failed_;
 	State state_{State::idle};
 	quint16 port_{};
-	bool stopped_{true};
+	bool stopped_ {true};
 	int offAttempts_{};
 	qint64 durationMs_{};
 
