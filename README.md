@@ -6,17 +6,17 @@ Brutus is an experimental digital mode for amateur radio.
 It was originally intended for DXpeditions, but works just as well as an alternative for regular FT8-like contacts.
 
 ## Key features
-- No clock dependencies.
-- Has four different modes, automatically mixed and matched depending on signal conditions.
-- Automatic frequency hopping, spot with the least amount of noise is always picked.
-- CQs will auto-adjust the calling window to reduce bandwidth usage. Window size is updated and announced in every CQ.
-- Stations running CQ work contacts in batches sequentally. Parallel QSOs are optional, and require multiple good signals within the same 500Hz window.
-- S&P callers can queue and work CQs sequentally.
-- Brutus is shipped with an embedded simulator with generated RF noise and fake callers.
-- Custom tailored, highly efficient protocol over BPSK; designed for short and efficient contacts.
+- No clock dependencies
+- Four modes (speeds) supported, automatically selected and mix'n'matched when needed
+- Constant frequency hopping, always selects the spot with the least amount of noise for next TX
+- CQs auto-adjusts RX window to reduce bandwidth usage. Updated window size is announced in every CQ
+- CQs work QSOs in batches sequentally. Optional parallel QSOs possible, applied on good signals within the same 500Hz window
+- S&P callers can queue and work CQs sequentally
+- Embedded simulator included, with generated RF noise (QRM, QSB, QRN, etc) plus fake callers
+- Uses a custom tailored, highly efficient protocol over BPSK. Designed for short and efficient contacts
 
 ## AI Transparency
-Artificial intelligence was used to assist the implementation of the protocol, modulator, and demodulator.
+Artificial intelligence was used to assist the implementation of the modulation source, as well as transforming the protocol to code.
 
 ## Author
 73 de LB5SH Stian
