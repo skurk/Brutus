@@ -261,9 +261,11 @@ namespace Brutus
 		stop_->setEnabled(true);
 		role_->setEnabled(false);
 		profile_->setEnabled(false);
+
 		clock_.start();
 		elapsed_->setText("Elapsed: 00:00:00");
 		elapsed_->setVisible(true);
+		current_ = 0;
 		debt_=.25;
 
 		updateControls();
@@ -349,7 +351,8 @@ namespace Brutus
 
 			const auto error = transmitter_.open(devices_.value(txDevice_->currentIndex()-1),quint16(port_->value()),[this](QString message)
 			{
-				stop(); status_->setText(message);
+				stop();
+				status_->setText(message);
 			});
 
 			if (!error.isEmpty())
@@ -437,6 +440,8 @@ namespace Brutus
 		status_->setText("Stopped");
 
 		updateControls();
+
+		current_ = debt_ = 0;
 	}
 
 	void MainWindow::clear()
