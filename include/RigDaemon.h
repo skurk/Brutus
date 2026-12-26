@@ -20,7 +20,7 @@ class RigDaemon final : public QObject
 
 	private:
 		void finish(qint64 hz, QString error);
-		QString message(const QString& prefix) const;
+		QString message(const QString &prefix) const;
 		void collectOutput();
 		void check();
 
@@ -29,7 +29,7 @@ class RigDaemon final : public QObject
 		~RigDaemon() override;
 		bool active() const;
 		bool starting() const;
-		void start(const QString& program, const QStringList& radioArgs, quint16 port, Result ready, std::function<void(QString)> lost);
+		void start(const QString &program, const QStringList &radioArgs, quint16 port, Result ready, std::function<void(QString)> lost);
 		void stop();
 
 };

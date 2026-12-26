@@ -10,7 +10,7 @@ namespace Brutus
     /*
     ** Callback to Update events
     */
-	void Misc::notify(const EngineOutput& out, Update update)
+	void Misc::notify(const EngineOutput &out, Update update)
 	{
 		if(out.update)
 		{
@@ -23,7 +23,7 @@ namespace Brutus
     */
 	int Misc::reportCaller(std::uint64_t payload)
 	{
-		return int((payload>>33)&0xfff);
+		return int((payload>>33) & 0xfff);
 	}
 
     /*

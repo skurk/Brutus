@@ -42,18 +42,18 @@ namespace Brutus {
 		CallFrequency choose;
 		std::function<double()> amp;
 
-		State(std::string c,std::string d,std::uint16_t id,int h,EngineOutput o,unsigned seed):call(std::move(c)),dx(std::move(d)),dxId(id),hz(h),out(std::move(o)),rng(seed)
+		State(std::string c, std::string d, std::uint16_t id, int h, EngineOutput o, unsigned seed):call(std::move(c)), dx(std::move(d)), dxId(id), hz(h), out(std::move(o)), rng(seed)
 		{
 		}
 
 		double replyAt(double end)
 		{
-			return end+Misc::guard+std::uniform_real_distribution<>(0,.2)(rng);
+			return end+Misc::guard+std::uniform_real_distribution<>(0, .2)(rng);
 		}
 
-		void callNow(double end,int width)
+		void callNow(double end, int width)
 		{
-			if(attempts>retries)
+			if(attempts > retries)
 			{
 				phase = Phase::finished;
 				Misc::notify(out,
@@ -67,13 +67,13 @@ namespace Brutus {
 			++attempts;
 			previous = attempts > 1 ? hz : 0;
 
-			const auto [low,high] = Misc::cqBounds(dxHz,width);
+			const auto [low, high] = Misc::cqBounds(dxHz, width);
 			const int margin = (Misc::nominalWidth(speed)+1)/2;
-			hz = std::clamp(choose ? choose(previous,low+margin,high-margin,speed) :
-							hz,low+margin,high-margin);
+			hz = std::clamp(choose ? choose(previous, low+margin, high-margin, speed) :
+							hz, low+margin, high-margin);
 			const int r = Misc::report3(received);
 			sent = Misc::snr3(r);
-			const auto p = Misc::field(encodeCallsign(call),7)|Misc::field(r,4)|Misc::field(Misc::dxHash(dxId),2)|dxBatch;
+			const auto p = Misc::field(encodeCallsign(call), 7)|Misc::field(r, 4)|Misc::field(Misc::dxHash(dxId), 2)|dxBatch;
 			const double start = replyAt(end);
 
 			out.send(
@@ -114,9 +114,10 @@ namespace Brutus {
 			});
 		}
 
-		bool ours(const Frame& f) const
+		bool ours(const Frame &f) const
 		{
-			return std::abs(f.carrierHz-hz)<=Misc::replyTolerance||(previous>0&&std::abs(f.carrierHz-previous)<=Misc::replyTolerance);
+			return std::abs(f.carrierHz-hz) <= Misc::replyTolerance ||
+						(previous>0&&std::abs(f.carrierHz-previous) <= Misc::replyTolerance);
 		}
 
 		void complete(bool acknowledged)
@@ -146,9 +147,9 @@ namespace Brutus {
 			}
 		}
 
-		void receive(int report,bool retry,Speed at)
+		void receive(int report, bool retry, Speed at)
 		{
-			if(simulateMiss && attempts<=retries)
+			if(simulateMiss && attempts <= retries)
 			{
 				simulateMiss = false;
 				return;
@@ -185,7 +186,7 @@ namespace Brutus {
 
 			phase = attempts > retries ? Phase::finished : Phase::waiting;
 
-			if(phase==Phase::finished)
+			if(phase == Phase::finished)
 			{
 				Misc::notify(out,
 				{
@@ -196,20 +197,20 @@ namespace Brutus {
 			}
 		}
 
-		void hear(const Frame& f)
+		void hear(const Frame &f)
 		{
-			if(phase==Phase::finished)
+			if(phase == Phase::finished)
 			{
 				return;
 			}
 
 			const auto p = f.packet.payload;
 
-			if(f.kind()==FrameType::cq && decodeCallsign(p>>7)==dx)
+			if(f.kind() == FrameType::cq && decodeCallsign(p>>7) == dx)
 			{
-				if(phase==Phase::awaitingCq)
+				if(phase == Phase::awaitingCq)
 				{
-					if(int((p>>5)&3)!=((dxBatch+1)&3))
+					if(int((p>>5)&3) != ((dxBatch+1)&3))
 					{
 						complete(false);
 						return;
@@ -246,57 +247,58 @@ namespace Brutus {
 				dxBatch = int((p>>5)&3);
 				received = f.snr;
 
-				if(phase==Phase::called)
+				if(phase == Phase::called)
 				{
 					miss();
 				}
 
-				if(phase==Phase::waiting)
+				if(phase == Phase::waiting)
 				{
-					callNow(f.endSeconds,Misc::cqWidth(p));
+					callNow(f.endSeconds, Misc::cqWidth(p));
 				}
 			}
-			else if(f.kind()==FrameType::report &&
-					phase==Phase::called &&
-					(f.speed<=speed||(attempts>1&&(p&1))) &&
-					Misc::reportCaller(p)==Misc::hash12(Misc::stationId(call)) &&
-					Misc::reportDx(p)==Misc::hash4(dxId) &&
-					Misc::reportBatch(p)==dxBatch && ours(f))
-			{
-				receive(Misc::reportSnr(p),(p&1)!=0,f.speed);
-			}
-			else if(f.kind()==FrameType::rogerReport &&
-					phase==Phase::called &&
-					!(p&1) &&
-					f.speed<=speed &&
-					int((p>>7)&15)==Misc::hash4(dxId) &&
-					int((p>>5)&3)==dxBatch &&
+			else if(f.kind() == FrameType::report &&
+					phase == Phase::called &&
+					(f.speed <= speed || (attempts>1&&(p&1))) &&
+					Misc::reportCaller(p) == Misc::hash12(Misc::stationId(call)) &&
+					Misc::reportDx(p) == Misc::hash4(dxId) &&
+					Misc::reportBatch(p) == dxBatch &&
 					ours(f))
 			{
-				for(int i=0;i<2;++i)
+				receive(Misc::reportSnr(p), (p&1) != 0, f.speed);
+			}
+			else if(f.kind() == FrameType::rogerReport &&
+					phase == Phase::called &&
+					!(p&1) &&
+					f.speed <= speed &&
+					int((p>>7)&15) == Misc::hash4(dxId) &&
+					int((p>>5)&3) == dxBatch &&
+					ours(f))
+			{
+				for(int i=0; i<2; ++i)
 				{
-					if(int((p>>(i?16:33))&0xfff)==Misc::hash12(Misc::stationId(call))) {
-						receive(Misc::snr5(int((p>>(i?11:28))&31)),(p&(2ULL<<i))!=0,f.speed);
+					if(int((p>>(i?16:33))&0xfff) == Misc::hash12(Misc::stationId(call)))
+					{
+						receive(Misc::snr5(int((p>>(i?11:28))&31)), (p&(2ULL<<i)) !=0, f.speed);
 						break;
 					}
 				}
 			}
 		}
 
-
 		void step(double now)
 		{
-			if(phase==Phase::called&&now>deadline)
+			if(phase == Phase::called && now > deadline)
 			{
 				miss();
 			}
-			else if((phase==Phase::sending73||phase==Phase::awaitingCq)&&now>=deadline)
+			else if((phase == Phase::sending73 || phase == Phase::awaitingCq) && now >= deadline)
 			{
-				complete(phase==Phase::sending73);
+				complete(phase == Phase::sending73);
 			}
 		}
 
-		void prime(int carrier,Speed at,int batch)
+		void prime(int carrier, Speed at, int batch)
 		{
 			dxHz = carrier;
 			speed = at;
@@ -304,26 +306,27 @@ namespace Brutus {
 		}
 	};
 
-	SearchAndPounceEngine::SearchAndPounceEngine(std::string call,std::string dx,std::uint16_t id,int hz,EngineOutput out,unsigned seed):state_(std::make_unique<State>(std::move(call),std::move(dx),id,hz,std::move(out),seed))
+	SearchAndPounceEngine::SearchAndPounceEngine(std::string call, std::string dx, std::uint16_t id, int hz, EngineOutput out, unsigned seed)
+		:state_(std::make_unique<State>(std::move(call), std::move(dx), id, hz, std::move(out),seed))
 	{
 	}
 
 	SearchAndPounceEngine::~SearchAndPounceEngine( )= default;
 
-	void SearchAndPounceEngine::options(int retryCount,CallFrequency chooseHz,std::function<double()> amplitude,bool simulateMissedReport)
+	void SearchAndPounceEngine::options(int retryCount, CallFrequency chooseHz, std::function<double()> amplitude, bool simulateMissedReport)
 	{
-		state_->retries = std::clamp(retryCount,0,10);
+		state_->retries = std::clamp(retryCount, 0, 10);
 		state_->choose = std::move(chooseHz);
 		state_->amp = std::move(amplitude);
 		state_->simulateMiss = simulateMissedReport;
 	}
 
-	void SearchAndPounceEngine::prime(int hz,Speed speed,int batch)
+	void SearchAndPounceEngine::prime(int hz, Speed speed, int batch)
 	{
-		state_->prime(hz,speed,batch);
+		state_->prime(hz, speed, batch);
 	}
 
-	void SearchAndPounceEngine::hear(const Frame& f)
+	void SearchAndPounceEngine::hear(const Frame &f)
 	{
 		state_->hear(f);
 	}
@@ -335,7 +338,7 @@ namespace Brutus {
 
 	bool SearchAndPounceEngine::finished() const
 	{
-		return state_->phase==State::Phase::finished;
+		return state_->phase == State::Phase::finished;
 	}
 
 	int SearchAndPounceEngine::carrierHz() const
@@ -348,3 +351,4 @@ namespace Brutus {
 		return state_->dxId;
 	}
 }
+

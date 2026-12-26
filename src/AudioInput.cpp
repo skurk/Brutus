@@ -10,7 +10,7 @@
 #include "AudioInput.h"
 #include "FrameType.h"
 
-QString AudioInput::start(const QAudioDevice& device)
+QString AudioInput::start(const QAudioDevice &device)
 {
 	stop();
 
@@ -33,7 +33,7 @@ QString AudioInput::start(const QAudioDevice& device)
 		return QStringLiteral("The selected device does not expose a supported PCM input format.");
 	}
 
-	source_ = std::make_unique<QAudioSource>(device,format_);
+	source_ = std::make_unique<QAudioSource>(device, format_);
 	source_->setBufferSize(format_.bytesForDuration(400000));
 	stream_ = source_->start();
 
@@ -47,7 +47,7 @@ QString AudioInput::start(const QAudioDevice& device)
 
 bool AudioInput::failed() const
 {
-	return source_ && source_->error()!=QAudio::NoError;
+	return source_ && source_->error() != QAudio::NoError;
 }
 
 void AudioInput::stop()
@@ -75,12 +75,12 @@ std::vector<std::int16_t> AudioInput::take()
 	const auto frameBytes = format_.bytesPerFrame();
 	const auto used = partial_.size()/frameBytes*frameBytes;
 	std::vector<std::int16_t> pcm;
-	for (qsizetype offset=0;offset<used;offset+=frameBytes)
+	for (qsizetype offset=0; offset<used; offset+=frameBytes)
 	{
 		double value=0;
-		for (int c=0;c<format_.channelCount();++c)
+		for (int c=0; c<format_.channelCount(); ++c)
 		{
-			const auto* p=partial_.constData()+offset+c*format_.bytesPerSample();
+			const auto* p = partial_.constData()+offset+c*format_.bytesPerSample();
 			switch (format_.sampleFormat())
 			{
 				case QAudioFormat::UInt8:
@@ -110,16 +110,15 @@ std::vector<std::int16_t> AudioInput::take()
 		++count_;
 		phase_ += Brutus::sampleRate;
 
-		const auto averaged=std::int16_t(std::nearbyint(std::clamp(sum_/count_,-1.,1.)*32767));
+		const auto averaged = std::int16_t(std::nearbyint(std::clamp(sum_/count_, -1., 1.)*32767));
 
-		if (phase_>=format_.sampleRate())
+		if (phase_ >= format_.sampleRate())
 		{
 			do
 			{
 				phase_ -= format_.sampleRate();
 				pcm.push_back(averaged);
-			}
-			while (phase_>=format_.sampleRate());
+			} while (phase_ >= format_.sampleRate());
 			sum_ = 0;
 			count_ = 0;
 		}

@@ -22,7 +22,7 @@ namespace Brutus
 	{
 		public:
 			explicit Channel(Speed speed);
-			void feed(std::span<const std::int16_t> input, const Callback& emitFrame);
+			void feed(std::span<const std::int16_t> input, const Callback &emitFrame);
 
 		private:
 			int oversample = 4;
@@ -65,9 +65,9 @@ namespace Brutus
 			void store(Peak peak);
 			void search();
 			std::optional<Frame> decode(Peak peak);
-			void decodeReady(const Callback& emitFrame);
+			void decodeReady(const Callback &emitFrame);
 
-			std::optional<Packet> decodeSymbols(const std::array<Complex, symbols>& signal, const std::array<Complex, pilotCount>& channel, Complex reference, double noise, bool compact);
+			std::optional<Packet> decodeSymbols(const std::array<Complex, symbols> &signal, const std::array<Complex, pilotCount> &channel, Complex reference, double noise, bool compact);
 
 			std::int16_t sample(Clock index);
 

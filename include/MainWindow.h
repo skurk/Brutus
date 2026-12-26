@@ -46,8 +46,8 @@ namespace Brutus
 			bool smokeTestPassed();
 		private:
 			static void setupTable(QTableWidget* table,QStringList labels);
-			static void spin(QFormLayout* layout,const QString& name,QSpinBox* box,int lo,int hi,int value);
-			static void line(QTableWidget* t, const QStringList& values);
+			static void spin(QFormLayout* layout,const QString &name,QSpinBox *box,int lo,int hi,int value);
+			static void line(QTableWidget* t, const QStringList &values);
 			void updateMonitor();
 			WorkPreference callerPreference();
 			std::optional<SimulationSettings> sessionSettings();
@@ -55,11 +55,11 @@ namespace Brutus
 			bool sessionActive();
 			void updateControls();
 			void begin(std::optional<unsigned> seed, bool preserve);
-			std::optional<qint64> dialFrequencyHz(bool* valid);
+			std::optional<qint64> dialFrequencyHz(bool *valid);
 			void beginInput(bool radio, bool preserve);
 			void stop();
 			void clear();
-			void showStep(const SimulationStatus& s);
+			void showStep(const SimulationStatus &s);
 			static QString formatDuration(const qint64 milliseconds);
 			void tick();
 

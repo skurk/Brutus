@@ -12,7 +12,7 @@ namespace Brutus
 			explicit Simulator(SimulationSettings settings, unsigned seed);
 			~Simulator();
 			Simulator(const Simulator&) = delete;
-			Simulator& operator=(const Simulator&) = delete;
+			Simulator &operator = (const Simulator &) = delete;
 			void setPreference(WorkPreference preference);
 			SimulationStatus advance(double seconds, std::span<const std::uint16_t> queue = {});
 		private:

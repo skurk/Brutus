@@ -46,7 +46,7 @@ namespace Brutus
 		std::array<Check, packetBits> result{};
 		for (int row = 0; row < packetBits; ++row)
 		{
-			auto& check = result[row];
+			auto &check = result[row];
 			check.indices[check.count++] = packetBits + row;
 
 			if (row > 0)
@@ -177,7 +177,7 @@ namespace Brutus
     /*
     ** Choose the 63 most reliable positions and treat the rest as frozen bits
     */
-	const PolarDesign& polarDesign()
+	const PolarDesign &polarDesign()
 	{
 		static const auto design=[]
 		{
@@ -221,7 +221,7 @@ namespace Brutus
     /*
     ** Lists remaining positions
     */
-	const std::array<int,codedBits>& polarTransmitPositions()
+	const std::array<int,codedBits> &polarTransmitPositions()
 	{
 		static const auto positions = []
 		{
@@ -263,7 +263,7 @@ namespace Brutus
 	{
 		std::array<std::uint8_t,polarLength> u{};
 		const auto word = encodePacket(packet);
-		const auto& design = polarDesign();
+		const auto &design = polarDesign();
 
 		for (int i=0;i<packetBits;++i)
 		{
@@ -273,7 +273,7 @@ namespace Brutus
 		auto encoded = u;
 		polarTransform(encoded);
 		std::array<int,codedBits> frame{};
-		const auto& positions = polarTransmitPositions();
+		const auto &positions = polarTransmitPositions();
 
 		for (int i=0;i<codedBits;++i)
 		{
@@ -347,14 +347,14 @@ namespace Brutus
 	std::optional<Packet> decodePolarCodeword(std::span<const double,codedBits> input)
 	{
 		std::array<double,polarLength> channel{};
-		const auto& positions = polarTransmitPositions();
+		const auto &positions = polarTransmitPositions();
 
 		for (int i=0;i<codedBits;++i)
 		{
 			channel[positions[i]] = input[i*5%codedBits];
 		}
 
-		const auto& design = polarDesign();
+		const auto &design = polarDesign();
 		std::vector<PolarPath> paths(1);
 
 		for (int bit=0;bit<polarLength;++bit)
@@ -362,7 +362,7 @@ namespace Brutus
 			std::vector<PolarPath> candidates;
 			candidates.reserve(paths.size()*(design.information[bit]?2:1));
 
-			for (const auto& path:paths)
+			for (const auto &path:paths)
 			{
 				const double llr = syntheticLlr(channel,std::span<const std::uint8_t>(path.bits.data(),bit),bit);
 				const int branches = design.information[bit]?2:1;
@@ -377,13 +377,13 @@ namespace Brutus
 			if (candidates.size()>polarListSize)
 			{
 				std::partial_sort(candidates.begin(),candidates.begin()+polarListSize,candidates.end(),
-					[](const PolarPath& a,const PolarPath& b){return a.metric<b.metric;});
+					[](const PolarPath &a,const PolarPath &b){return a.metric<b.metric;});
 				candidates.resize(polarListSize);
 			}
 			paths = std::move(candidates);
 		}
-		std::sort(paths.begin(),paths.end(),[](const PolarPath& a,const PolarPath& b){return a.metric<b.metric;});
-		for (const auto& path:paths)
+		std::sort(paths.begin(),paths.end(),[](const PolarPath &a,const PolarPath &b){return a.metric<b.metric;});
+		for (const auto &path:paths)
 		{
 			std::uint64_t word = 0;
 			for (const int position:design.positions)
@@ -506,7 +506,7 @@ namespace Brutus
 		{
 			return std::nullopt;
 		}
-		return Packet{static_cast<MessageType>(info >> 45), info & payloadMask};
+		return Packet{static_cast<MessageType>(info >> 45), info &payloadMask};
 	}
 
     /*
@@ -607,7 +607,7 @@ namespace Brutus
 			{
 				hard[i] = total[i] < 0;
 			}
-			const bool good = std::all_of(checks.begin(), checks.end(), [&](const Check& c)
+			const bool good = std::all_of(checks.begin(), checks.end(), [&](const Check &c)
 			{
 				int parity = 0;
 				for (int i = 0; i < c.count; ++i) parity ^= hard[c.indices[i]];
@@ -628,8 +628,8 @@ namespace Brutus
 			}
 			for (int row = 0; row < packetBits; ++row)
 			{
-				const auto& c = checks[row];
-				auto& cv = messages[row];
+				const auto &c = checks[row];
+				auto &cv = messages[row];
 				double least = std::numeric_limits<double>::max(), second = least;
 				int at = -1, sign = 1;
 				for (int i = 0; i < c.count; ++i)

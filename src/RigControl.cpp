@@ -8,20 +8,26 @@
 
 #include "RigControl.h"
 
-
 void RigControl::finish(qint64 hz, QString error = {})
 {
 	auto completed = std::exchange(completed_, {});
-	if (!completed) return;
+	if(!completed)
+	{
+		return;
+	}
+
 	timeout_.stop();
-	packetStage_=-1;
+	packetStage_ = -1;
 	socket_.abort();
 	completed(hz, std::move(error));
 }
 
-void RigControl::send(const QByteArray& command)
+void RigControl::send(const QByteArray &command)
 {
-	if (socket_.write(command) != command.size()) finish(0, tr("Could not send rigctl command."));
+	if (socket_.write(command) != command.size())
+	{
+		finish(0, tr("Could not send rigctl command."));
+	}
 }
 
 void RigControl::read()
@@ -46,7 +52,7 @@ void RigControl::read()
 	{
 		if (line!="RPRT 0")
 		{
-			finish(0,tr("Rigctld rejected USB Packet mode: %1").arg(QString::fromLatin1(line)));
+			finish(0, tr("Rigctld rejected USB Packet mode: %1").arg(QString::fromLatin1(line)));
 			return;
 		}
 		packetStage_ = 1;
@@ -56,9 +62,9 @@ void RigControl::read()
 
 	if (packetStage_ == 1)
 	{
-		if (QString::fromLatin1(line).compare("PKTUSB",Qt::CaseInsensitive)!=0)
+		if (QString::fromLatin1(line).compare("PKTUSB", Qt::CaseInsensitive)!=0)
 		{
-			finish(0,tr("Radio reports %1; USB Packet (PKTUSB) is required.").arg(QString::fromLatin1(line)));
+			finish(0, tr("Radio reports %1; USB Packet (PKTUSB) is required.").arg(QString::fromLatin1(line)));
 			return;
 		}
 		packetStage_ = 2;
@@ -70,14 +76,14 @@ void RigControl::read()
 		bool ok = false;
 		const auto width = line.toInt(&ok);
 
-		if(!ok||width<=0)
+		if(!ok || width <= 0)
 		{
-			finish(0,tr("Rigctld returned an invalid mode bandwidth: %1").arg(QString::fromLatin1(line)));
+			finish(0, tr("Rigctld returned an invalid mode bandwidth: %1").arg(QString::fromLatin1(line)));
 			return;
 		}
 
 		packetStage_ = -1;
-		send(target_?QByteArray("F ")+QByteArray::number(*target_)+'\n':QByteArray("f\n"));
+		send(target_ ? QByteArray("F ")+QByteArray::number(*target_)+'\n' : QByteArray("f\n"));
 		return;
 	}
 
@@ -121,10 +127,13 @@ RigControl::RigControl()
 {
 	socket_.setReadBufferSize(128);
 	timeout_.setSingleShot(true);
-	connect(&timeout_, &QTimer::timeout, this, [this] { finish(0, tr("Rigctld timed out.")); });
+	connect(&timeout_, &QTimer::timeout, this, [this]
+	{
+		finish(0, tr("Rigctld timed out."));
+	});
 	connect(&socket_, &QTcpSocket::connected, this, [this]
 	{
-		if (packetStage_==0)
+		if (packetStage_ == 0)
 		{
 			send("M PKTUSB 3000\n");
 		}
@@ -176,7 +185,7 @@ void RigControl::requestPacket(quint16 port, std::optional<qint64> frequency, Re
 {
 	if (busy())
 	{
-		completed(0,tr("A rig command is already in progress."));
+		completed(0, tr("A rig command is already in progress."));
 		return;
 	}
 
@@ -185,7 +194,7 @@ void RigControl::requestPacket(quint16 port, std::optional<qint64> frequency, Re
 	packetStage_ = 0;
 	completed_ = std::move(completed);
 	timeout_.start(5000);
-	socket_.connectToHost(QHostAddress::LocalHost,port);
+	socket_.connectToHost(QHostAddress::LocalHost, port);
 }
 
 void RigControl::setPtt(quint16 port, bool transmit, std::function<void(QString)> completed)

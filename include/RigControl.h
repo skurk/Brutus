@@ -20,7 +20,7 @@ class RigControl final : public QObject
 
 	private:
 		void finish(qint64 hz, QString error);
-		void send(const QByteArray& command);
+		void send(const QByteArray &command);
 		void read();
 
 	public:

@@ -5,19 +5,8 @@
 #include "RigControl.h"
 #include "RigDaemon.h"
 
-/*
-	using Result = std::function<void(qint64, QString)>;
-	QProcess process_;
-	RigControl probe_;
-	QElapsedTimer deadline_;
-	Result ready_;
-	std::function<void(QString)> lost_;
-	QByteArray diagnostics_;
-	quint16 port_{};
-	bool stopping_{};
-*/
-
-void RigDaemon::finish(qint64 hz, QString error = {}){
+void RigDaemon::finish(qint64 hz, QString error = {})
+{
 	auto result = std::exchange(ready_, {});
 
 	if (!error.isEmpty())
@@ -25,12 +14,13 @@ void RigDaemon::finish(qint64 hz, QString error = {}){
 		stop();
 	}
 
-	if (result) {
+	if (result)
+	{
 		result(hz, std::move(error));
 	}
 }
 
-QString RigDaemon::message(const QString& prefix) const
+QString RigDaemon::message(const QString &prefix) const
 {
 	const auto detail = QString::fromLocal8Bit(diagnostics_).simplified();
 	return detail.isEmpty() ? prefix : prefix + QStringLiteral(": ") + detail;
@@ -41,11 +31,13 @@ void RigDaemon::collectOutput()
 	diagnostics_ = (diagnostics_ + process_.readAllStandardOutput()).right(2048);
 }
 
-void RigDaemon::check() {
+void RigDaemon::check()
+{
 	if (!ready_ || stopping_ || process_.state() != QProcess::Running)
 	{
 		return;
 	}
+
 	probe_.request(port_, std::nullopt, [this](qint64 hz, QString error)
 	{
 			if (!ready_ || stopping_ || process_.state() != QProcess::Running)
@@ -131,7 +123,7 @@ bool RigDaemon::starting() const
 	return bool(ready_);
 }
 
-void RigDaemon::start(const QString& program, const QStringList& radioArgs, quint16 port, Result ready, std::function<void(QString)> lost)
+void RigDaemon::start(const QString &program, const QStringList &radioArgs, quint16 port, Result ready, std::function<void(QString)> lost)
 {
 	if (active() || starting() || probe_.busy())
 	{
@@ -165,3 +157,4 @@ void RigDaemon::stop()
 	stopping_ = true;
 	process_.kill();
 }
+

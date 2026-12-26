@@ -8,9 +8,9 @@ namespace Brutus
 		public:
 			Receiver();
 			~Receiver();
-			Receiver(const Receiver&) = delete;
-			Receiver& operator=(const Receiver&) = delete;
-			void feed(std::span<const std::int16_t> input, const std::function<void(const Frame&)>& onFrame);
+			Receiver(const Receiver &) = delete;
+			Receiver &operator=(const Receiver&) = delete;
+			void feed(std::span<const std::int16_t> input, const std::function<void(const Frame &)> &onFrame);
 		private:
 			struct State;
 			std::unique_ptr<State> state_;

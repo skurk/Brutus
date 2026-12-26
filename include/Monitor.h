@@ -13,7 +13,7 @@ namespace Brutus
 {
 	class Monitor {
 		public:
-			QString start(const QAudioDevice& device);
+			QString start(const QAudioDevice &device);
 			void stop();
 			void append(std::span<const std::int16_t> pcm);
 			bool pump();

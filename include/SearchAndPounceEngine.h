@@ -9,10 +9,10 @@ namespace Brutus
     		SearchAndPounceEngine(std::string call, std::string dx, std::uint16_t dxId, int hz, EngineOutput output, unsigned seed);
     		~SearchAndPounceEngine();
     		SearchAndPounceEngine(const SearchAndPounceEngine&) = delete;
-    		SearchAndPounceEngine& operator=(const SearchAndPounceEngine&) = delete;
+    		SearchAndPounceEngine &operator = (const SearchAndPounceEngine &) = delete;
     		void options(int retries, CallFrequency chooseHz = {}, std::function<double()> amplitude = {}, bool simulateMissedReport = false);
     		void prime(int hz, Speed speed, int batch);
-    		void hear(const Frame& frame);
+    		void hear(const Frame &frame);
     		void step(double now);
     		[[nodiscard]] bool finished() const;
     		[[nodiscard]] int carrierHz() const;

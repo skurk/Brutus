@@ -6,7 +6,7 @@
 #include <optional>
 #include "ADIF.h"
 
-QString appendADIF(const QString& path, const ADIFContact& qso)
+QString appendADIF(const QString &path, const ADIFContact &qso)
 {
 	if (!QDir().mkpath(QFileInfo(path).absolutePath()))
 	{
@@ -21,12 +21,15 @@ QString appendADIF(const QString& path, const ADIFContact& qso)
 
 	const auto original = file.size();
 
-	const auto field = [](const QString& name,const QString& value)
+	const auto field = [](const QString &name, const QString &value)
 	{
-		return QString("<%1:%2>%3").arg(name).arg(value.size()).arg(value);
+		return QString("<%1:%2>%3")
+				.arg(name)
+				.arg(value.size())
+				.arg(value);
 	};
 
-	const auto report = [&](const QString& name,std::optional<int> db)
+	const auto report = [&](const QString &name, std::optional<int> db)
 	{
 		if (!db)
 		{
@@ -46,7 +49,7 @@ QString appendADIF(const QString& path, const ADIFContact& qso)
 	const auto start = qso.started.toUTC();
 	const auto end = qso.ended.toUTC();
 
-	auto freq = QString::number(qso.dialHz/1e6,'f',6);
+	auto freq = QString::number(qso.dialHz/1e6, 'f', 6);
 
 	while (freq.endsWith('0'))
 	{
@@ -60,17 +63,17 @@ QString appendADIF(const QString& path, const ADIFContact& qso)
 
 	QStringList fields
 	{
-		field("CALL",qso.station),
-		field("STATION_CALLSIGN",qso.ownCall),
-		field("QSO_DATE",start.toString("yyyyMMdd")),
-		field("TIME_ON",start.toString("HHmmss")),
-		field("QSO_DATE_OFF",end.toString("yyyyMMdd")),
-		field("TIME_OFF",end.toString("HHmmss")),
-		field("FREQ",freq),field("MODE","PSK"),
-		field("APP_BRUTUS_PROTOCOL",qso.simulated?"Brutus v6 BPSK (simulated)":"Brutus v6 BPSK"),
-		report("RST_SENT",qso.sent),
-		report("RST_RCVD",qso.received),
-		field("COMMENT","SIMULATED - not an on-air contact"),"<EOR>"
+		field("CALL", qso.station),
+		field("STATION_CALLSIGN", qso.ownCall),
+		field("QSO_DATE", start.toString("yyyyMMdd")),
+		field("TIME_ON", start.toString("HHmmss")),
+		field("QSO_DATE_OFF", end.toString("yyyyMMdd")),
+		field("TIME_OFF", end.toString("HHmmss")),
+		field("FREQ", freq), field("MODE","PSK"),
+		field("APP_BRUTUS_PROTOCOL", qso.simulated ? "Brutus BPSK (simulated)" : "Brutus BPSK"),
+		report("RST_SENT", qso.sent),
+		report("RST_RCVD", qso.received),
+		field("COMMENT", "SIMULATED - not an on-air contact"), "<EOR>"
 	};
 	fields.removeAll(QString{});
 
@@ -87,11 +90,11 @@ QString appendADIF(const QString& path, const ADIFContact& qso)
 		return {};
 	}
 
-	const auto error=file.errorString();
+	const auto error = file.errorString();
 
 	if (!file.resize(original))
 	{
-		return error+QStringLiteral(" The ADIF file may contain a partial record.");
+		return error + QStringLiteral(" The ADIF file may contain a partial record.");
 	}
 
 	return error;

@@ -25,9 +25,9 @@ namespace Brutus
 
 	Receiver::~Receiver() = default;
 
-	void Receiver::feed(std::span<const std::int16_t> input, const Callback& emitFrame)
+	void Receiver::feed(std::span<const std::int16_t> input, const Callback &emitFrame)
 	{
-		for (auto& channel : state_->channels)
+		for (auto &channel : state_->channels)
 		{
 			channel.feed(input, emitFrame);
 		}

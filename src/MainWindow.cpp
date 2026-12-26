@@ -67,16 +67,16 @@ namespace Brutus
 		table->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
 	}
 
-	void MainWindow::spin(QFormLayout* layout,const QString& name,QSpinBox* box,int lo,int hi,int value)
+	void MainWindow::spin(QFormLayout* layout, const QString &name, QSpinBox *box, int lo, int hi, int value)
 	{
 		box->setRange(lo,hi);
 		box->setValue(value);
 		layout->addRow(name,box);
 	}
 
-	void MainWindow::line(QTableWidget* t, const QStringList& values)
+	void MainWindow::line(QTableWidget *t, const QStringList &values)
 	{
-		if (t->rowCount()>=500)
+		if (t->rowCount() >= 500)
 		{
 			t->removeRow(0);
 		}
@@ -84,9 +84,9 @@ namespace Brutus
 		const int row = t->rowCount();
 		t->insertRow(row);
 
-		for (int i=0;i<values.size();++i)
+		for (int i=0; i<values.size(); ++i)
 		{
-			t->setItem(row,i,new QTableWidgetItem(values[i]));
+			t->setItem(row, i, new QTableWidgetItem(values[i]));
 		}
 
 		t->scrollToBottom();
@@ -170,7 +170,7 @@ namespace Brutus
 		const bool radio = bool(radio_);
 
 		callCq_->setEnabled(active);
-		callCq_->setText(active && role_->currentIndex()==0?"Stop CQ":"Call CQ");
+		callCq_->setText(active && role_->currentIndex() == 0 ? "Stop CQ" : "Call CQ");
 		start_->setText(sim_?"Stop simulator":"Start simulator");
 
 		start_->setEnabled(!live_ && !radio_);
@@ -283,14 +283,14 @@ namespace Brutus
 		switch (qApp->checkPermission(mic))
 		{
 			case Qt::PermissionStatus::Undetermined:
-				qApp->requestPermission(mic,this,[this,radio](const QPermission& result)
+				qApp->requestPermission(mic, this, [this, radio](const QPermission &result)
 				{
 					if (sim_ || live_)
 					{
 						return;
 					}
 
-					if (result.status()==Qt::PermissionStatus::Granted)
+					if (result.status() == Qt::PermissionStatus::Granted)
 					{
 						beginInput(radio);
 					}
@@ -311,7 +311,7 @@ namespace Brutus
 		if (inputDevices_.empty())
 		{
 			inputDevices_ = QMediaDevices::audioInputs();
-			for (const auto& d:inputDevices_)
+			for (const auto &d:inputDevices_)
 			{
 				inputDevice_->addItem(d.description());
 			}
@@ -462,33 +462,35 @@ namespace Brutus
 		metrics_->clear();
 	}
 
-	void MainWindow::showStep(const SimulationStatus& s)
+	void MainWindow::showStep(const SimulationStatus &s)
 	{
-		const auto confirmed = std::max(0,s.confirmed-static_cast<int>(pendingCompletion_.size()));
+		const auto confirmed = std::max(0, s.confirmed-static_cast<int>(pendingCompletion_.size()));
 		metrics_->setText(QString("QSOs: %1, Lost: %2; Estimated rate: %3 QSO/h")
-			.arg(confirmed).arg(s.unconfirmed).arg(s.elapsed>0?std::lround(confirmed*3600/s.elapsed):0));
-		waterfall_->append(s.pcm,s.ownHz,s.ownWidth);
+			.arg(confirmed)
+			.arg(s.unconfirmed)
+			.arg(s.elapsed > 0 ? std::lround(confirmed*3600/s.elapsed) : 0));
+		waterfall_->append(s.pcm, s.ownHz, s.ownWidth);
 
-		if (role_->currentIndex()==1)
+		if (role_->currentIndex() == 1)
 		{
-			for (const auto& i:s.invitations)
+			for (const auto &i:s.invitations)
 			{
 				const auto call = Misc::text(i.name);
 				int row = 0;
-				for(;row<cq_->rowCount();++row)
+				for(; row<cq_->rowCount(); ++row)
 				{
-					if(cq_->item(row,0) && std::uint16_t(cq_->item(row,0)->data(Qt::UserRole).toUInt())==i.id)
+					if(cq_->item(row, 0) && std::uint16_t(cq_->item(row, 0)->data(Qt::UserRole).toUInt()) == i.id)
 					{
 						break;
 					}
 				}
-				if(row==cq_->rowCount())
+				if(row == cq_->rowCount())
 				{
 					cq_->insertRow(row);
 
-					for(int c=0;c<cq_->columnCount();++c)
+					for(int c=0; c<cq_->columnCount(); ++c)
 					{
-						cq_->setItem(row,c,new QTableWidgetItem);
+						cq_->setItem(row, c, new QTableWidgetItem);
 					}
 				}
 
@@ -498,51 +500,58 @@ namespace Brutus
 					QString::number(i.hz),
 					QString::number(i.snr),
 					Misc::text(speedName(i.speed)),
-					QString::number(i.bandwidth)+" Hz"
+					QString::number(i.bandwidth) + " Hz"
 				};
 
-				for (int col=0;col<values.size();++col)
+				for (int col=0; col<values.size(); ++col)
 				{
-					auto *item = cq_->item(row,col);
+					auto *item = cq_->item(row, col);
 					if (!item)
 					{
 						item = new QTableWidgetItem;
-						cq_->setItem(row,col,item);
+						cq_->setItem(row, col, item);
 					}
 					item->setText(values[col]);
 				}
 
-				cq_->item(row,0)->setData(Qt::UserRole,int(i.id));
-				if(cq_->item(row,0)->data(Qt::UserRole+3).toDouble()!=i.heardAt)
+				cq_->item(row, 0)->setData(Qt::UserRole, int(i.id));
+				if(cq_->item(row, 0)->data(Qt::UserRole+3).toDouble() != i.heardAt)
 				{
-					cq_->item(row,0)->setData(Qt::UserRole+3,i.heardAt);
-					cq_->item(row,0)->setData(Qt::UserRole+1,QDateTime::currentMSecsSinceEpoch());
+					cq_->item(row, 0)->setData(Qt::UserRole+3, i.heardAt);
+					cq_->item(row, 0)->setData(Qt::UserRole+1, QDateTime::currentMSecsSinceEpoch());
 				}
 
-				const bool queued = queuedCalls_.contains(call) || std::find(selected_.begin(),selected_.end(),i.id)!=selected_.end();
-				for (int col=0;col<cq_->columnCount();++col)
+				const bool queued = queuedCalls_.contains(call) || std::find(selected_.begin(), selected_.end(), i.id) != selected_.end();
+				for (int col=0; col<cq_->columnCount(); ++col)
 				{
-					cq_->item(row,col)->setBackground(queued?QColor(255,166,43):QBrush());
+					cq_->item(row, col)->setBackground(queued?QColor(255, 166, 43):QBrush());
 				}
-				invitationIds_[call]=i.id;
+				invitationIds_[call] = i.id;
 			}
 		}
 
-		for (const auto& f:s.frames)
+		for (const auto &f:s.frames)
 		{
-			line(events_,{QString::number(f.endSeconds,'f',2),Misc::text(f.isSignoff()?"73":kindName(f.kind())),Misc::text(f.callsign()),QString::number(f.carrierHz),QString::number(f.snr)});
+			line(events_,
+			{
+				QString::number(f.endSeconds, 'f', 2),
+				Misc::text(f.isSignoff() ? "73" : kindName(f.kind())),
+				Misc::text(f.callsign()),
+				QString::number(f.carrierHz),
+				QString::number(f.snr)
+			});
 		}
 
-		for (const auto& u:s.updates)
+		for (const auto &u:s.updates)
 		{
-			if (u.activity==Activity::batch)
+			if (u.activity == Activity::batch)
 			{
 				continue;
 			}
 
-			if (u.activity==Activity::ownCq)
+			if (u.activity == Activity::ownCq)
 			{
-				if (cq_->rowCount()>=500)
+				if (cq_->rowCount() >= 500)
 				{
 					cq_->removeRow(cq_->rowCount()-1);
 				}
@@ -554,126 +563,141 @@ namespace Brutus
 					QString::number(u.hz),
 					"",
 					Misc::text(speedName(speed)),
-					u.bandwidth>0?QString::number(u.bandwidth)+" Hz":""
+					u.bandwidth > 0 ? QString::number(u.bandwidth) + " Hz" : ""
 				};
-				for(int c=0;c<values.size();++c)	
+				for(int c=0; c<values.size(); ++c)	
 				{
 					auto *item = new QTableWidgetItem(values[c]);
-					item->setData(Qt::UserRole+1,QDateTime::currentMSecsSinceEpoch());
-					if(c==0)
+					item->setData(Qt::UserRole+1, QDateTime::currentMSecsSinceEpoch());
+					if(c == 0)
 					{
-						item->setData(Qt::UserRole,0);
+						item->setData(Qt::UserRole, 0);
 					}
-					cq_->setItem(0,c,item);
+					cq_->setItem(0, c, item);
 				}
-				waterfall_->setWindow(u.hz,u.bandwidth);
+				waterfall_->setWindow(u.hz, u.bandwidth);
 				cq_->scrollToTop();
 				continue;
 			}
 
 			const auto name = Misc::text(u.station);
-			if (u.activity==Activity::localQueued)
+			if (u.activity == Activity::localQueued)
 			{
 				queuedCalls_.insert(name);
 			}
 
-			if (u.activity==Activity::calling)
+			if (u.activity == Activity::calling)
 			{
 				queuedCalls_.erase(name);
 			}
 
 			int row = 0;
-			for (;row<qso_->rowCount();++row)
+			for (; row<qso_->rowCount(); ++row)
 			{
-				if (qso_->item(row,0)->text()==name)
+				if (qso_->item(row, 0)->text() == name)
 				{
 					break;
 				}
 			}
 
-			if (row==qso_->rowCount())
+			if (row == qso_->rowCount())
 			{
 				qso_->insertRow(row);
-				for (int c=0;c<qso_->columnCount();++c)
+				for (int c=0; c<qso_->columnCount(); ++c)
 				{
-					qso_->setItem(row,c,new QTableWidgetItem);
+					qso_->setItem(row, c, new QTableWidgetItem);
 				}
 			}
 
-			qso_->item(row,0)->setText(name);
-			qso_->item(row,1)->setText(QString::number(u.hz));
-			qso_->item(row,2)->setText(Misc::text(activities[static_cast<int>(u.activity)]));
+			qso_->item(row, 0)->setText(name);
+			qso_->item(row, 1)->setText(QString::number(u.hz));
+			qso_->item(row, 2)->setText(Misc::text(activities[static_cast<int>(u.activity)]));
 
 			if (u.speed)
 			{
-				qso_->item(row,3)->setText(Misc::text(speedName(*u.speed)));
+				qso_->item(row, 3)->setText(Misc::text(speedName(*u.speed)));
 			}
 
 			if (u.sent)
 			{
-				qso_->item(row,4)->setText(QString::number(*u.sent));
+				qso_->item(row, 4)->setText(QString::number(*u.sent));
 			}
 
 			if (u.received)
 			{
-				qso_->item(row,5)->setText(QString::number(*u.received));
+				qso_->item(row, 5)->setText(QString::number(*u.received));
 			}
 
-			if (u.activity==Activity::localQueued || u.activity==Activity::queued)
+			if (u.activity == Activity::localQueued || u.activity == Activity::queued)
 			{
-				for (int c=0;c<qso_->columnCount();++c)
+				for (int c=0; c<qso_->columnCount(); ++c)
 				{
-					qso_->item(row,c)->setBackground(QColor(255,166,43));
+					qso_->item(row, c)->setBackground(QColor(255, 166, 43));
 				}
 			}
-			else if (u.activity==Activity::calling || u.activity==Activity::armed)
+			else if (u.activity == Activity::calling || u.activity == Activity::armed)
 			{
-				for (int c=0;c<qso_->columnCount();++c)
+				for (int c=0; c<qso_->columnCount(); ++c)
 				{
-					qso_->item(row,c)->setBackground(QBrush());
+					qso_->item(row, c)->setBackground(QBrush());
 				}
 			}
 
 			const auto at = sessionStarted_.addMSecs(std::llround(s.elapsed*1000));
 
-			if (u.activity==Activity::queued || u.activity==Activity::calling || u.activity==Activity::localQueued)
+			if (u.activity == Activity::queued ||
+				u.activity == Activity::calling ||
+				u.activity == Activity::localQueued)
 			{
-				contacts_.try_emplace(name,at);
-				rowGeneration_[name]=++nextGeneration_;
+				contacts_.try_emplace(name, at);
+				rowGeneration_[name] = ++nextGeneration_;
 			}
 
-			if (const auto it=contacts_.find(name); it!=contacts_.end())
+			if (const auto it = contacts_.find(name); it!=contacts_.end())
 			{
-				qso_->item(row,6)->setText(formatDuration(it->second.msecsTo(at)));
+				qso_->item(row, 6)->setText(formatDuration(it->second.msecsTo(at)));
 			}
 
-			if (u.activity==Activity::localQueued && pendingTarget_==std::uint16_t(Misc::stationId(u.station)))
+			if (u.activity == Activity::localQueued &&
+				pendingTarget_ == std::uint16_t(Misc::stationId(u.station)))
 			{
 				pendingTarget_.reset();
 			}
 
-			if (u.activity==Activity::complete)
+			if (u.activity == Activity::complete)
 			{
 				const auto started = contacts_.find(name);
-				logPending_.push_back({name,operator_,sessionHz_,started==contacts_.end()?at:started->second,at,u.sent,u.received,bool(sim_)});
+				logPending_.push_back(
+				{
+					name,
+					operator_,
+					sessionHz_,
+					started == contacts_.end() ? at : started->second,
+					at,
+					u.sent,
+					u.received,
+					bool(sim_)
+				});
 			}
 
-			if (u.activity==Activity::complete || u.activity==Activity::ended || u.activity==Activity::resendConfirmed)
+			if (u.activity == Activity::complete ||
+				u.activity == Activity::ended ||
+				u.activity == Activity::resendConfirmed)
 			{
 				queuedCalls_.erase(name);
 				contacts_.erase(name);
 				const auto generation = rowGeneration_[name] = ++nextGeneration_;
 
-				QTimer::singleShot(10000,this,[this,name,generation]
+				QTimer::singleShot(10000, this, [this, name, generation]
 				{
 					const auto current = rowGeneration_.find(name);
-					if(current==rowGeneration_.end()||current->second!=generation)
+					if(current == rowGeneration_.end() || current->second != generation)
 					{
 						return;
 					}
-					for(int row=0;row<qso_->rowCount();++row)
+					for(int row=0; row<qso_->rowCount(); ++row)
 					{
-						if(qso_->item(row,0)&&qso_->item(row,0)->text()==name)
+						if(qso_->item(row, 0) && qso_->item(row, 0)->text() == name)
 						{
 							qso_->removeRow(row);
 							rowGeneration_.erase(current);
@@ -694,8 +718,11 @@ namespace Brutus
 
 	QString MainWindow::formatDuration(const qint64 milliseconds)
 	{
-		const auto seconds = std::max<qint64>(0,milliseconds/1000);
-		return QString("%1:%2:%3").arg(seconds/3600,2,10,QChar('0')).arg((seconds/60)%60,2,10,QChar('0')).arg(seconds%60,2,10,QChar('0'));
+		const auto seconds = std::max<qint64>(0, milliseconds/1000);
+		return QString("%1:%2:%3")
+				.arg(seconds/3600, 2, 10, QChar('0'))
+				.arg((seconds/60)%60, 2, 10, QChar('0'))
+				.arg(seconds%60, 2, 10, QChar('0'));
 	}
 
 	void MainWindow::tick()
@@ -703,7 +730,7 @@ namespace Brutus
 		if(sim_ && !work_.valid() && clock_.isValid())
 		{
 			debt_ = std::min(1., debt_ + clock_.restart()/1000.*pace_->value());
-			if(debt_>=.25)
+			if(debt_ >= .25)
 			{
 				const auto next = current_ + .25;
 				const auto selected = selected_;
@@ -863,20 +890,23 @@ namespace Brutus
 		}
 
 		if (transmitter_.faulted() && QMessageBox::warning(this,"PTT OFF not confirmed",
-			"Verify on the radio that PTT is off before closing. Close anyway?",QMessageBox::Yes|QMessageBox::No,QMessageBox::No)!=QMessageBox::Yes)
+			"Verify on the radio that PTT is off before closing. Close anyway?",
+			QMessageBox::Yes | QMessageBox::No,QMessageBox::No) != QMessageBox::Yes)
 		{
 			event->ignore();
 			return;
 		}
 
-		if (!logPending_.empty() && !flushLog() && QMessageBox::warning(this,"Unsaved contacts",
-			"The ADIF log could not be saved. Close without saving these contacts?",QMessageBox::Yes|QMessageBox::No,QMessageBox::No)!=QMessageBox::Yes)
+		if (!logPending_.empty() && !flushLog() && QMessageBox::warning(this, "Unsaved contacts",
+			"The ADIF log could not be saved. Close without saving these contacts?",
+			QMessageBox::Yes | QMessageBox::No,
+			QMessageBox::No) != QMessageBox::Yes)
 		{
 			event->ignore();
 			return;
 		}
 
-		settings_.setValue("window/geometry",saveGeometry());
+		settings_.setValue("window/geometry", saveGeometry());
 		QMainWindow::closeEvent(event);
 	}
 
@@ -884,14 +914,14 @@ namespace Brutus
 	MainWindow::MainWindow()
 	{
 		setWindowTitle("Brutus");
-		resize(1170,750);
+		resize(1170, 750);
 		auto *tabs = new QTabWidget;
 		setCentralWidget(tabs);
 		auto *operation = new QWidget;
 		tabs->addTab(operation,"Operation");
 		setWindowTitle("Brutus");
-		resize(1280,700);
-		setMinimumSize(1100,650);
+		resize(1280, 700);
+		setMinimumSize(1100, 650);
 
 		if(settings_.contains("window/geometry"))
 		{
@@ -899,42 +929,51 @@ namespace Brutus
 		}
 
 		auto *op = new QVBoxLayout(operation);
-		op->setContentsMargins(8,8,8,8);
+		op->setContentsMargins(8, 8, 8, 8);
 
-		role_->addItems({"CQ","S&P"});
+		role_->addItems({"CQ", "S&P"});
 		role_->setCurrentIndex(1);
 		role_->hide();
 
 		auto *controls = new QHBoxLayout;
-		callCq_->setMinimumSize(130,62);
+		callCq_->setMinimumSize(130, 62);
 		callCq_->setStyleSheet("QPushButton{background:#1c65e1;color:white;border:1px solid #1c65e1;font-weight:bold;padding:10px 18px;} QPushButton:disabled{background:#c0cfe6;border-color:#c0cfe6;}");
 		controls->addWidget(callCq_);
 		auto *frequencyCard = new QWidget;
 		auto card = new QGridLayout(frequencyCard);
 
 		frequencyCard->setStyleSheet("QWidget{background:white;border:1px solid #d2dae2;}");
-		card->addWidget(new QLabel("Initial speed"),0,0);
-		card->addWidget(new QLabel("Band preset"),0,1);
-		card->addWidget(new QLabel("Dial frequency"),0,2);
+		card->addWidget(new QLabel("Initial speed"), 0, 0);
+		card->addWidget(new QLabel("Band preset"), 0, 1);
+		card->addWidget(new QLabel("Dial frequency"), 0, 2);
 
 		for (auto speed:speeds)
 		{
-			profile_->addItem(QString("%1 (%2 s)").arg(Misc::text(speedName(speed))).arg(frameSeconds(speed),0,'f',2));
+			profile_->addItem(QString("%1 (%2 s)")
+				.arg(Misc::text(speedName(speed)))
+				.arg(frameSeconds(speed), 0, 'f', 2));
 		}
 
-		profile_->setCurrentIndex(std::clamp(settings_.value("speed",0).toInt(),0,3));
-		preferred_->addItems({"Weaker signals","Fastest modes","Strongest SNR","Random"});
-		preferred_->setCurrentIndex(std::clamp(settings_.value("preferred",1).toInt(),0,3));
-		preferred_->setMinimumWidth(175); card->addWidget(preferred_,1,0);
-		preset_->addItems({"20m - 14077 kHz","Custom"});
-		preset_->setCurrentIndex(settings_.value("preset",0).toInt());
-		card->addWidget(preset_,1,1);
-		dial_->setText(settings_.value("dialKhz","14077.000").toString());
+		profile_->setCurrentIndex(std::clamp(settings_.value("speed", 0).toInt(), 0, 3));
+		preferred_->addItems(
+		{
+			"Weaker signals",
+			"Fastest modes",
+			"Strongest SNR",
+			"Random"
+		});
+		preferred_->setCurrentIndex(std::clamp(settings_.value("preferred", 1).toInt(), 0, 3));
+		preferred_->setMinimumWidth(175);
+		card->addWidget(preferred_, 1, 10);
+		preset_->addItems({"20m - 14077 kHz", "Custom"});
+		preset_->setCurrentIndex(settings_.value("preset", 0).toInt());
+		card->addWidget(preset_, 1, 11);
+		dial_->setText(settings_.value("dialKhz", "14077.000").toString());
 		dial_->setMaximumWidth(110);
-		card->addWidget(dial_,1,2);
+		card->addWidget(dial_, 1, 12);
 		controls->addWidget(frequencyCard);
 		controls->addStretch();
-		sessionState_->setMinimumSize(190,44);
+		sessionState_->setMinimumSize(190, 44);
 		sessionState_->setAlignment(Qt::AlignCenter);
 		controls->addWidget(sessionState_);
 		radioStart_->setMinimumHeight(44);
@@ -951,61 +990,93 @@ namespace Brutus
 		activity->addWidget(cq_);
 		activity->addWidget(qso_);
 		activity->addWidget(events_);
-		activity->setSizes({settings_.value("split/cq",430).toInt(),settings_.value("split/qso",620).toInt(),0});
-		connect(activity,&QSplitter::splitterMoved,this,[this,activity](int,int)
+		activity->setSizes(
+		{
+			settings_.value("split/cq", 430).toInt(),
+			settings_.value("split/qso", 620).toInt(),
+			0
+		});
+		connect(activity, &QSplitter::splitterMoved, this, [this, activity](int, int)
 		{
 			const auto sizes = activity->sizes();
-			settings_.setValue("split/cq",sizes.value(0));
-			settings_.setValue("split/qso",sizes.value(1));
+			settings_.setValue("split/cq", sizes.value(0));
+			settings_.setValue("split/qso", sizes.value(1));
 		});
 
 		upper->addWidget(activity);
-		upper->setSizes({settings_.value("split/waterfall",330).toInt(),settings_.value("split/activity",280).toInt()});
-		connect(upper,&QSplitter::splitterMoved,this,[this,upper](int,int)
+		upper->setSizes(
 		{
-			settings_.setValue("split/waterfall",upper->sizes().value(0));
-			settings_.setValue("split/activity",upper->sizes().value(1));
+			settings_.value("split/waterfall", 330).toInt(),
+			settings_.value("split/activity", 280).toInt()
 		});
-		op->addWidget(upper,1);
+		connect(upper, &QSplitter::splitterMoved, this, [this, upper](int, int)
+		{
+			settings_.setValue("split/waterfall", upper->sizes().value(0));
+			settings_.setValue("split/activity", upper->sizes().value(1));
+		});
+		op->addWidget(upper, 1);
 
-		setupTable(cq_,{"Caller","QRG","SNR","Speed","BW"});
-		setupTable(qso_,{"Station","QRG (Hz)","Status","Speed","Snt","Rcv","Elapsed"});
-		setupTable(events_,{"Time (s)","Type","Station","QRG (Hz)","SNR"});
+		setupTable(cq_,
+		{
+			"Caller",
+			"QRG",
+			"SNR",
+			"Speed",
+			"BW"
+		});
+		setupTable(qso_,
+		{
+			"Station",
+			"QRG",
+			"Status",
+			"Speed",
+			"Snt",
+			"Rcv",
+			"Elapsed"
+		});
+		setupTable(events_,
+		{
+			"Time (s)",
+			"Type",
+			"Station",
+			"QRG",
+			"SNR"
+		});
 
 		qso_->horizontalHeader()->setStretchLastSection(true);
 		cq_->horizontalHeader()->setStretchLastSection(true);
 		auto *statusBar = new QHBoxLayout;
-		statusBar->addWidget(metrics_,1);
+		statusBar->addWidget(metrics_, 1);
 		statusBar->addWidget(elapsed_);
 		elapsed_->hide();
 		op->addLayout(statusBar);
 		status_->setFrameStyle(QFrame::StyledPanel|QFrame::Plain);
-		status_->setContentsMargins(4,3,4,3);
+		status_->setContentsMargins(4, 3, 4, 3);
 		op->addWidget(status_);
 		op->addWidget(listen_);
 
-		connect(preset_,qOverload<int>(&QComboBox::currentIndexChanged),this,[this](int index)
+		connect(preset_, qOverload<int>(&QComboBox::currentIndexChanged), this, [this](int index)
 		{
-			settings_.setValue("preset",index);
-			if(index==0)
+			settings_.setValue("preset", index);
+			if(index == 0)
 			{
 				dial_->setText("14077.000");
 			}
 		});
 
-		connect(dial_,&QLineEdit::textEdited,this,[this]
+		connect(dial_, &QLineEdit::textEdited, this, [this]
 		{
-			if(preset_->currentIndex()!=1)
+			if(preset_->currentIndex() != 1)
 			{
 				preset_->setCurrentIndex(1);
 			}
 		});
-		connect(dial_,&QLineEdit::editingFinished,this,[this]
+		connect(dial_, &QLineEdit::editingFinished, this, [this]
 		{
 			bool ok = false;
 			if(auto hz = dialFrequencyHz(&ok))
 			{
-				settings_.setValue("dialKhz",dial_->text());
+				settings_.setValue("dialKhz", dial_->text());
 				if(radio_)
 				{
 					if(!sim_ && (transmitter_.busy() || rig_.busy()))
@@ -1013,7 +1084,7 @@ namespace Brutus
 						status_->setText("Wait until transmission is idle before retuning.");
 						return;
 					}
-					rig_.request(quint16(port_->value()),hz,[this](qint64 actual,QString error)
+					rig_.request(quint16(port_->value()), hz, [this](qint64 actual, QString error)
 					{
 						if(!error.isEmpty())
 						{
@@ -1036,53 +1107,53 @@ namespace Brutus
 		auto *options = new QWidget;
 		tabs->addTab(options,"Settings");
 		auto *form = new QFormLayout(options);
-		callsign_->setText(settings_.value("callsign","LB5SH").toString());
+		callsign_->setText(settings_.value("callsign", "LB5SH").toString());
 		callsign_->setMaxLength(20);
-		form->addRow("Callsign",callsign_);
+		form->addRow("Callsign", callsign_);
 		locator_->setText(settings_.value("locator").toString());
 		locator_->setMaxLength(6);
-		form->addRow("Locator (4 or 6 characters)",locator_);
-		form->addRow("Startup speed",profile_);
+		form->addRow("Locator (4 or 6 characters)", locator_);
+		form->addRow("Startup speed", profile_);
 
-		connect(preferred_,&QComboBox::currentIndexChanged,this,[this](int index)
+		connect(preferred_, &QComboBox::currentIndexChanged, this, [this](int index)
 		{
-			settings_.setValue("preferred",index);
+			settings_.setValue("preferred", index);
 			if(radio_)
 			{
 				radio_->setPreference(callerPreference());
 			}
 		});
 
-		workDupes_->setChecked(settings_.value("workDupes",true).toBool());
+		workDupes_->setChecked(settings_.value("workDupes", true).toBool());
 		form->addRow(workDupes_);
-		connect(workDupes_,&QCheckBox::toggled,this,[this](bool checked)
+		connect(workDupes_, &QCheckBox::toggled, this, [this](bool checked)
 		{
-			settings_.setValue("workDupes",checked);
+			settings_.setValue("workDupes", checked);
 		});
-		simultaneous_->setChecked(settings_.value("v6Simultaneous",true).toBool());
+		simultaneous_->setChecked(settings_.value("v6Simultaneous", true).toBool());
 		form->addRow(simultaneous_);
-		connect(simultaneous_,&QCheckBox::toggled,this,[this](bool checked)
+		connect(simultaneous_, &QCheckBox::toggled, this, [this](bool checked)
 		{
-			settings_.setValue("v6Simultaneous",checked);
+			settings_.setValue("v6Simultaneous", checked);
 		});
 
-		spin(form,"Fake callers",callers_,1,100,40);
-		spin(form,"Simulation speed (x)",pace_,1,20,1);
-		spin(form,"QRM (%)",qrm_,0,100,3);
-		spin(form,"QRN (%)",qrn_,0,100,5);
-		spin(form,"QSB depth (dB)",qsb_,0,30,8);
-		spin(form,"Caller spread (Hz)",band_,500,2600,2400);
-		spin(form,"Queue size",queueSize_,1,27,settings_.value("queueSize",10).toInt());
-		spin(form,"Max retries",retries_,0,10,3);
-		spin(form,"CQ timeout (s)",invitationSeconds_,30,180,settings_.value("invitationSeconds",30).toInt());
+		spin(form, "Fake callers", callers_, 1, 100, 40);
+		spin(form, "Simulation speed (x)", pace_, 1, 20, 1);
+		spin(form, "QRM (%)", qrm_, 0, 100, 3);
+		spin(form, "QRN (%)", qrn_, 0, 100, 5);
+		spin(form, "QSB depth (dB)", qsb_, 0, 30, 8);
+		spin(form, "Caller spread (Hz)", band_, 500, 2600, 2400);
+		spin(form, "Queue size", queueSize_, 1, 27, settings_.value("queueSize", 10).toInt());
+		spin(form, "Max retries", retries_, 0, 10, 3);
+		spin(form, "CQ timeout (s)", invitationSeconds_, 30, 180, settings_.value("invitationSeconds", 30).toInt());
 
 		auto *audio = new QWidget;
-		tabs->addTab(audio,"Audio");
+		tabs->addTab(audio, "Audio");
 		auto *af = new QFormLayout(audio);
 		txDevice_->addItem("Select a dedicated radio output");
 		devices_ = QMediaDevices::audioOutputs();
 
-		for (const auto& d:devices_)
+		for (const auto &d:devices_)
 		{
 			device_->addItem(d.description());
 			txDevice_->addItem(d.description());
@@ -1094,11 +1165,11 @@ namespace Brutus
 			device_->setCurrentIndex(def >= 0 ? int(def) : 0);
 		}
 
-		af->addRow("Speaker output",device_);
-		af->addRow("Radio TX output",txDevice_);
+		af->addRow("Speaker output", device_);
+		af->addRow("Radio TX output", txDevice_);
 
 		inputDevices_ = QMediaDevices::audioInputs();
-		for (const auto& d:inputDevices_)
+		for (const auto &d:inputDevices_)
 		{
 			inputDevice_->addItem(d.description());
 		}
@@ -1109,24 +1180,24 @@ namespace Brutus
 			inputDevice_->setCurrentIndex(defaultInput >= 0 ? int(defaultInput) : 0);
 		}
 
-		af->addRow("Receiver input",inputDevice_);
+		af->addRow("Receiver input", inputDevice_);
 		auto *rigTab = new QWidget;
 		tabs->addTab(rigTab,"Rig");
 		auto *rf = new QFormLayout(rigTab);
-		spin(rf,"Local rigctld port",port_,1,65535,settings_.value("rigPort",4532).toInt());
+		spin(rf, "Local rigctld port", port_, 1, 65535, settings_.value("rigPort", 4532).toInt());
 
-		connect(port_,&QSpinBox::valueChanged,this,[this]
+		connect(port_, &QSpinBox::valueChanged, this, [this]
 		{
 			verifiedHz_.reset();
 		});
 
 		auto *read = new QPushButton("Read frequency");
 		auto *tune = new QPushButton("Tune and verify");
-		rf->addRow(read,tune);
+		rf->addRow(read, tune);
 		auto *retryPtt = new QPushButton("Retry failed PTT OFF");
 		rf->addRow(retryPtt);
 
-		connect(retryPtt,&QPushButton::clicked,this,[this]
+		connect(retryPtt, &QPushButton::clicked, this, [this]
 		{
 			if (transmitter_.faulted())
 			{
@@ -1138,7 +1209,7 @@ namespace Brutus
 		auto *rigStatus = new QLabel("Start Hamlib rigctld separately on this computer.");
 		rigStatus->setWordWrap(true);
 		rf->addRow(rigStatus);
-		const auto request = [ this,read,tune,rigStatus](bool tuneRequested)
+		const auto request = [this, read, tune, rigStatus](bool tuneRequested)
 		{
 			if (daemon_.starting())
 			{
@@ -1163,11 +1234,11 @@ namespace Brutus
 			const auto target = tuneRequested ? entered : std::nullopt;
 			const auto port = port_->value();
 			verifiedHz_.reset();
-			settings_.setValue("rigPort",port);
+			settings_.setValue("rigPort", port);
 			read->setEnabled(false);
 			tune->setEnabled(false);
 			rigStatus->setText("Waiting for rigctld...");
-			rig_.request(quint16(port),target,[this,port,target,read,tune,rigStatus](qint64 hz,QString error)
+			rig_.request(quint16(port), target, [this, port, target, read, tune, rigStatus](qint64 hz, QString error)
 			{
 				read->setEnabled(true);
 				tune->setEnabled(true);
@@ -1181,7 +1252,9 @@ namespace Brutus
 				}
 				else if (target && hz != *target)
 				{
-					rigStatus->setText(QString("Requested %1 Hz, but the rig reports %2 Hz.").arg(*target).arg(hz));
+					rigStatus->setText(QString("Requested %1 Hz, but the rig reports %2 Hz.")
+						.arg(*target)
+						.arg(hz));
 				}
 				else
 				{
@@ -1191,24 +1264,24 @@ namespace Brutus
 			});
 		};
 
-		connect(read,&QPushButton::clicked,this,[request]
+		connect(read, &QPushButton::clicked, this, [request]
 		{
 			request(false);
 		});
 
-		connect(tune,&QPushButton::clicked,this,[request]
+		connect(tune, &QPushButton::clicked, this, [request]
 		{
 			request(true);
 		});
 
-		auto *program = new QLineEdit(settings_.value("daemon/program","rigctld").toString());
-		rf->addRow("rigctld executable",program);
+		auto *program = new QLineEdit(settings_.value("daemon/program", "rigctld").toString());
+		rf->addRow("rigctld executable", program);
 		auto *model = new QSpinBox;
-		spin(rf,"Hamlib model ID",model,1,999999,settings_.value("daemon/model",1).toInt());
+		spin(rf, "Hamlib model ID", model, 1, 999999, settings_.value("daemon/model", 1).toInt());
 		model->setToolTip("Use rigctl -l to find your radio's model ID. ID 1 is Hamlib Dummy.");
 		auto *serial = new QLineEdit(settings_.value("daemon/device").toString());
 		serial->setPlaceholderText("Rig default (or enter COM3 / a serial device path)");
-		rf->addRow("Radio serial device",serial);
+		rf->addRow("Radio serial device", serial);
 		auto *baud = new QComboBox;
 		baud->addItems(
 		{
@@ -1223,16 +1296,16 @@ namespace Brutus
 			"115200",
 			"230400"
 		});
-		baud->setCurrentIndex(std::max(0,baud->findText(settings_.value("daemon/baud").toString())));
-		rf->addRow("Baud rate",baud);
+		baud->setCurrentIndex(std::max(0, baud->findText(settings_.value("daemon/baud").toString())));
+		rf->addRow("Baud rate", baud);
 
 		auto *config = new QLineEdit(settings_.value("daemon/serialConfig").toString());
 		config->setPlaceholderText("Optional Hamlib settings, e.g. data_bits=8,stop_bits=1");
-		rf->addRow("Serial configuration",config);
+		rf->addRow("Serial configuration", config);
 		auto *manage = new QPushButton("Start and test rigctld");
 		rf->addRow(manage);
 
-		connect(manage,&QPushButton::clicked,this,[this,manage,program,model,serial,baud,config,rigStatus]
+		connect(manage, &QPushButton::clicked, this, [this, manage, program, model, serial, baud, config, rigStatus]
 		{
 			if (radio_ || transmitter_.busy() || rig_.busy())
 			{
@@ -1260,14 +1333,14 @@ namespace Brutus
 				return;
 			}
 			const auto port = port_->value();
-			settings_.setValue("rigPort",port);
-			settings_.setValue("daemon/program",executable);
-			settings_.setValue("daemon/model",model->value());
-			settings_.setValue("daemon/device",serial->text().trimmed());
-			settings_.setValue("daemon/baud",baud->currentText());
-			settings_.setValue("daemon/serialConfig",config->text().trimmed());
+			settings_.setValue("rigPort", port);
+			settings_.setValue("daemon/program", executable);
+			settings_.setValue("daemon/model", model->value());
+			settings_.setValue("daemon/device", serial->text().trimmed());
+			settings_.setValue("daemon/baud", baud->currentText());
+			settings_.setValue("daemon/serialConfig", config->text().trimmed());
 
-			QStringList args{"-m",QString::number(model->value())};
+			QStringList args{"-m", QString::number(model->value())};
 			if (!serial->text().trimmed().isEmpty())
 			{
 				args << "-r" << serial->text().trimmed();
@@ -1286,7 +1359,7 @@ namespace Brutus
 			verifiedHz_.reset();
 			manage->setEnabled(false);
 			rigStatus->setText("Starting and testing Hamlib rigctld...");
-			daemon_.start(executable,args,quint16(port),[this,manage,rigStatus,port](qint64 hz,QString error)
+			daemon_.start(executable, args, quint16(port), [this, manage, rigStatus, port](qint64 hz, QString error)
 			{
 				manage->setEnabled(true);
 				if (!error.isEmpty())
@@ -1296,16 +1369,16 @@ namespace Brutus
 				}
 				manage->setText("Stop managed rigctld");
 
-				if (port!=port_->value())
+				if (port != port_->value())
 				{
-					rigStatus->setText("Managed rigctld is running on port "+QString::number(port)+". Select that port to use it.");
+					rigStatus->setText("Managed rigctld is running on port " + QString::number(port) + ". Select that port to use it.");
 					return;
 				}
 
 				verifiedHz_ = hz;
 				rigStatus->setText(QString("Connected: rig reports %1 Hz.").arg(hz));
 			},
-			[this,manage,rigStatus](QString error)
+			[this, manage, rigStatus](QString error)
 			{
 				verifiedHz_.reset();
 				manage->setText("Start and test rigctld");
@@ -1319,7 +1392,7 @@ namespace Brutus
 			});
 		});
 
-		connect(start_,&QPushButton::clicked,this,[this]
+		connect(start_, &QPushButton::clicked, this, [this]
 		{
 			if(sim_)
 			{
@@ -1332,17 +1405,17 @@ namespace Brutus
 			}
 		});
 
-		connect(stop_,&QPushButton::clicked,this,[this]
+		connect(stop_, &QPushButton::clicked, this, [this]
 		{
 			stop();
 		});
 
-		connect(receive_,&QPushButton::clicked,this,[this]
+		connect(receive_, &QPushButton::clicked, this, [this]
 		{
 			beginInput();
 		});
 
-		connect(radioStart_,&QPushButton::clicked,this,[this]
+		connect(radioStart_, &QPushButton::clicked, this, [this]
 		{
 			role_->setCurrentIndex(1);
 			const auto target = dialFrequencyHz();
@@ -1352,7 +1425,7 @@ namespace Brutus
 				return;
 			}
 			status_->setText("Connecting: setting USB Packet mode and verifying the dial frequency...");
-			rig_.requestPacket(quint16(port_->value()),target,[this](qint64 hz,QString error)
+			rig_.requestPacket(quint16(port_->value()), target, [this](qint64 hz, QString error)
 			{
 				if(!error.isEmpty())
 				{
@@ -1364,7 +1437,7 @@ namespace Brutus
 			});
 		});
 
-		connect(reset_,&QPushButton::clicked,this,[this]
+		connect(reset_, &QPushButton::clicked, this, [this]
 		{
 			stop();
 			clear();
@@ -1374,22 +1447,22 @@ namespace Brutus
 			}
 		});
 
-		connect(listen_,&QCheckBox::toggled,this,[this]
+		connect(listen_, &QCheckBox::toggled, this, [this]
 		{
 			updateMonitor();
 		});
 
-		connect(pace_,&QSpinBox::valueChanged,this,[this]
+		connect(pace_, &QSpinBox::valueChanged, this, [this]
 		{
 			updateMonitor();
 		});
 
-		connect(device_,&QComboBox::currentIndexChanged,this,[this]
+		connect(device_, &QComboBox::currentIndexChanged, this, [this]
 		{
 			updateMonitor();
 		});
 
-		connect(callCq_,&QPushButton::clicked,this,[this]
+		connect(callCq_, &QPushButton::clicked, this, [this]
 		{
 			if(transmitter_.busy() || work_.valid())
 			{
@@ -1397,27 +1470,27 @@ namespace Brutus
 				return;
 			}
 			const bool wasLive = bool(radio_);
-			const int next = role_->currentIndex()==0?1:0;
+			const int next = role_->currentIndex() == 0 ? 1 : 0;
 			stop();
 			role_->setCurrentIndex(next);
 			if(wasLive)
 			{
-				beginInput(true,true);
+				beginInput(true, true);
 			}
 			else
 			{
-				begin({},true);
+				begin({}, true);
 			}
 		});
 
-		connect(cq_,&QTableWidget::cellDoubleClicked,this,[this](int row,int)
+		connect(cq_, &QTableWidget::cellDoubleClicked, this, [this](int row, int)
 		{
-			if ((!sim_ && !radio_) || !cq_->item(row,0))
+			if ((!sim_ && !radio_) || !cq_->item(row, 0))
 			{
 				return;
 			}
 
-			const auto id = std::uint16_t(cq_->item(row,0)->data(Qt::UserRole).toUInt());
+			const auto id = std::uint16_t(cq_->item(row, 0)->data(Qt::UserRole).toUInt());
 
 			if(!id)
 			{
@@ -1425,19 +1498,19 @@ namespace Brutus
 			}
 
 			pendingTarget_ = id;
-			queuedCalls_.insert(cq_->item(row,0)->text());
+			queuedCalls_.insert(cq_->item(row, 0)->text());
 
-			if(role_->currentIndex()!=1)
+			if(role_->currentIndex() != 1)
 			{
 				const bool wasLive = bool(radio_);
 				const auto wanted = id;
-				const auto call = cq_->item(row,0)->text();
+				const auto call = cq_->item(row, 0)->text();
 				stop();
 
 				role_->setCurrentIndex(1);
 				if(wasLive)
 				{
-					beginInput(true,true);
+					beginInput(true, true);
 				}
 				else
 				{
@@ -1449,23 +1522,23 @@ namespace Brutus
 			}
 			else
 			{
-				if(std::find(selected_.begin(),selected_.end(),id)==selected_.end())
+				if(std::find(selected_.begin(), selected_.end(), id)==selected_.end())
 				{
 					selected_.push_back(id);
 				}
-				status_->setText("S&P: added "+cq_->item(row,0)->text()+" to the queue.");
+				status_->setText("S&P: added " + cq_->item(row, 0)->text() + " to the queue.");
 			}
 		});
 
-		connect(queueSize_,qOverload<int>(&QSpinBox::valueChanged),this,[this](int value)
+		connect(queueSize_, qOverload<int>(&QSpinBox::valueChanged), this, [this](int value)
 		{
-			settings_.setValue("queueSize",value);
+			settings_.setValue("queueSize", value);
 		});
 
 		updateControls();
 		stop_->setEnabled(false);
 
-		connect(&timer_,&QTimer::timeout,this,[this]
+		connect(&timer_, &QTimer::timeout, this, [this]
 		{
 			tick();
 		});
@@ -1483,9 +1556,9 @@ namespace Brutus
 
 	bool MainWindow::smokeTestPassed()
 	{
-		for (int row=0;row<events_->rowCount();++row)
+		for (int row=0; row<events_->rowCount(); ++row)
 		{
-			if (events_->item(row,1)->text()=="CQ")
+			if (events_->item(row,1)->text() == "CQ")
 			{
 				return true;
 			}
@@ -1493,5 +1566,4 @@ namespace Brutus
 		return false;
 	}
 }
-
 

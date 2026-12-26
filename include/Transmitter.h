@@ -47,7 +47,7 @@ class Transmitter {
 		void prepare();
 
 	public:
-		QString open(const QAudioDevice& device, quint16 port, std::function<void(QString)> failed);
+		QString open(const QAudioDevice &device, quint16 port, std::function<void(QString)> failed);
 		bool settling();
 		bool faulted();
 		bool busy();

@@ -60,8 +60,8 @@ namespace Brutus
 				cq = std::make_unique<CQEngine>(settings.callsign, settings.speed, 1500, output(), seed());
 				cq->options(settings.capacity, settings.retries, settings.preference, [this](int width)
 				{
-					return FindNextFrequency::CQ(band,rng,lastDx,width,settings.speed);
-				},{},0,0,settings.simultaneous,settings.workDupes);
+					return FindNextFrequency::CQ(band, rng, lastDx, width, settings.speed);
+				}, {}, 0, 0, settings.simultaneous, settings.workDupes);
 			}
 		}
 
@@ -78,7 +78,7 @@ namespace Brutus
 				},
 				[this](Update u)
 				{
-					auto& d = result.display;
+					auto &d = result.display;
 					if (u.activity == Activity::complete)
 					{
 						++d.confirmed;
@@ -100,43 +100,43 @@ namespace Brutus
 			};
 		}
 
-		int choose(int avoid,int low,int high,Speed speed)
+		int choose(int avoid, int low, int high, Speed speed)
 		{
 			std::vector<int> busy{avoid};
 
-			for(const auto& o:occupied)
+			for(const auto &o:occupied)
 			{
 				busy.push_back(o.hz);
 			}
 
-			for(const auto& i:invitations)
+			for(const auto &i:invitations)
 			{
 				busy.push_back(i.hz);
 			}
 
-			for(const auto& c:ours)
+			for(const auto &c:ours)
 			{
 				if(!c->finished())
 				{
 					busy.push_back(c->carrierHz());
 				}
 			}
-			return FindNextFrequency::SP(band,rng,low,high,speed,busy);
+			return FindNextFrequency::SP(band, rng, low, high, speed, busy);
 		}
 
-		bool ownEcho(const Frame& f) const
+		bool ownEcho(const Frame &f) const
 		{
 			const double end = f.endSeconds;
-			const double start = end - frameSeconds(f.speed,f.compact);
+			const double start = end - frameSeconds(f.speed, f.compact);
 			const double tolerance = .05;
 	
-			return std::any_of(own.begin(), own.end(), [&](const Own& o)
+			return std::any_of(own.begin(), own.end(), [&](const Own &o)
 			{
 				return start < o.tx.end() - tolerance && end > o.tx.start + tolerance;
 			});
 		}
 	
-		void invite(const Frame& f)
+		void invite(const Frame &f)
 		{
 			const auto p = f.packet.payload;
 			const auto kind = f.kind();
@@ -151,7 +151,7 @@ namespace Brutus
 					return;
 				}
 	
-				const auto it = std::find_if(invitations.begin(), invitations.end(), [=](const Invitation& i)
+				const auto it = std::find_if(invitations.begin(), invitations.end(), [=](const Invitation &i)
 				{
 					return i.id == id;
 				});
@@ -170,7 +170,7 @@ namespace Brutus
 			}
 		}
 	
-		void hear(const Frame& f)
+		void hear(const Frame &f)
 		{
 			result.display.frames.push_back(f);
 			++result.display.decoded;
@@ -192,7 +192,7 @@ namespace Brutus
 				cq->hear(f);
 			}
 	
-			for (auto& c : ours)
+			for (auto &c : ours)
 			{
 				c->hear(f);
 			}
@@ -205,12 +205,12 @@ namespace Brutus
 				return;
 			}
 	
-			if (std::any_of(ours.begin(), ours.end(), [=](const auto& c) { return c->targetId() == id && !c->finished(); }))
+			if (std::any_of(ours.begin(), ours.end(), [=](const auto &c) { return c->targetId() == id && !c->finished(); }))
 			{
 				return;
 			}
 	
-			const auto it = std::find_if(invitations.begin(), invitations.end(), [=](const Invitation& i)
+			const auto it = std::find_if(invitations.begin(), invitations.end(), [=](const Invitation &i)
 			{
 				return i.id == id;
 			});
@@ -222,12 +222,20 @@ namespace Brutus
 	
 			auto caller = std::make_unique<SearchAndPounceEngine>(settings.callsign, it->name, it->id, 0, output(), seed());
 			caller->prime(it->hz, it->speed, it->batch);
-			caller->options(settings.retries, [this](int avoid,int low,int high,Speed speed)
+			caller->options(settings.retries, [this](int avoid, int low, int high, Speed speed)
 			{
-				return choose(avoid,low,high,speed);
+				return choose(avoid, low, high, speed);
 			});
 	
-			result.display.updates.push_back({Activity::localQueued, it->name, it->hz,{},{},it->speed});
+			result.display.updates.push_back(
+			{
+				Activity::localQueued,
+				it->name,
+				it->hz,
+				{},
+				{},
+				it->speed
+			});
 			ours.push_back(std::move(caller));
 		}
 	
@@ -247,7 +255,7 @@ namespace Brutus
 				enqueue(id);
 			}
 	
-			for (const auto& f : frames)
+			for (const auto &f : frames)
 			{
 				if (!ownEcho(f))
 				{
@@ -260,34 +268,34 @@ namespace Brutus
 				cq->step(now);
 			}
 	
-			for (auto& c : ours)
+			for (auto &c : ours)
 			{
 				c->step(now);
 			}
 	
-			std::erase_if(ours, [](const auto& c)
+			std::erase_if(ours, [](const auto &c)
 			{
 				return c->finished();
 			});
 	
-			std::erase_if(invitations, [&](const Invitation& i)
+			std::erase_if(invitations, [&](const Invitation &i)
 			{
 				return now - i.heardAt > settings.invitationSeconds;
 			});
 	
-			std::erase_if(occupied, [&](const Occupied& o)
+			std::erase_if(occupied, [&](const Occupied &o)
 			{
 				return now - o.at > 20;
 			});
 	
-			std::erase_if(own, [&](const Own& o)
+			std::erase_if(own, [&](const Own &o)
 			{
 				return now - o.tx.end() > 30;
 			});
 	
 			result.display.invitations = invitations;
 	
-			const auto live = std::find_if(own.begin(), own.end(), [&](const Own& o)
+			const auto live = std::find_if(own.begin(), own.end(), [&](const Own &o)
 			{
 				return o.tx.start <= now && o.tx.end() > now;
 			});
@@ -298,8 +306,12 @@ namespace Brutus
 				result.display.ownWidth = int(std::ceil((1 + rollOff) * sampleRate / symbolSamples(live->tx.speed)));
 			}
 	
-			auto& d = result.display;
-			OnAirStep step{d,std::move(result.transmissions)};
+			auto &d = result.display;
+			OnAirStep step
+			{
+				d,
+				std::move(result.transmissions)
+			};
 	
 			d.frames.clear();
 			d.updates.clear();

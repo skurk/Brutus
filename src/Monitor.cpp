@@ -6,7 +6,10 @@
 
 namespace Brutus
 {
-	QString Monitor::start(const QAudioDevice& device)
+    /*
+    ** Start audio monitor on selected audio interface
+    */
+	QString Monitor::start(const QAudioDevice &device)
 	{
 		stop();
 
@@ -37,6 +40,9 @@ namespace Brutus
 		return {};
 	}
 
+    /*
+    ** Stop audio monitor playback
+    */
 	void Monitor::stop()
 	{
 		if (sink_)
@@ -49,6 +55,9 @@ namespace Brutus
 		phase_ = 0;
 	}
 
+    /*
+    ** Converts 12kHz mono int16 samples to the output device’s supported sample format and rate
+    */
 	void Monitor::append(std::span<const std::int16_t> pcm)
 	{
 		if (!stream_)
@@ -58,16 +67,16 @@ namespace Brutus
 
 		const auto add=[&](auto value)
 		{
-			pending_.append(reinterpret_cast<const char*>(&value),sizeof(value));
+			pending_.append(reinterpret_cast<const char*>(&value), sizeof(value));
 		};
 
 		for (auto sample:pcm)
 		{
 			phase_ += format_.sampleRate();
-			while (phase_>=sampleRate)
+			while (phase_ >= sampleRate)
 			{
 				phase_-= sampleRate;
-				for (int channel=0;channel<format_.channelCount();++channel) switch (format_.sampleFormat())
+				for (int channel=0; channel<format_.channelCount(); ++channel) switch (format_.sampleFormat())
 				{
 					case QAudioFormat::Int16:
 						add(sample);
@@ -88,6 +97,9 @@ namespace Brutus
 		}
 	}
 
+    /*
+    ** Write queued bytes to Qt’s audio stream, return false on error
+    */
 	bool Monitor::pump()
 	{
 			if(!sink_ || !stream_)
@@ -98,7 +110,7 @@ namespace Brutus
 			const auto err = sink_->error();
 
 			if((err != QAudio::NoError && err != QAudio::UnderrunError) ||
-				pending_.size()>format_.bytesForDuration(2000000))
+				pending_.size() > format_.bytesForDuration(2000000))
 			{
 				return false;
 			}
@@ -114,14 +126,16 @@ namespace Brutus
 				return true;
 			}
 
-			const auto count = stream_->write(pending_.constData(),std::min<qint64>(pending_.size(),freeBytes));
+			const auto count = stream_->write(pending_.constData(), std::min<qint64>(pending_.size(), freeBytes));
 
-			if (count<0)
+			if (count < 0)
 			{
 				return false;
 			}
 
-			pending_.remove(0,count);
+			pending_.remove(0, count);
 			return true;
 	}
 }
+
+

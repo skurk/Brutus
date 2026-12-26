@@ -16,5 +16,6 @@ struct ADIFContact
 	bool simulated;
 };
 
-QString appendADIF(const QString& path, const ADIFContact& qso);
+QString appendADIF(const QString &path, const ADIFContact &qso);
+
 

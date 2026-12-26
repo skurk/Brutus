@@ -13,7 +13,7 @@ namespace Brutus
 		public:
 			Misc() = delete;
 
-			static void notify(const EngineOutput& out, Update update);
+			static void notify(const EngineOutput &out, Update update);
 			static int reportCaller(std::uint64_t payload);
 			static int reportDx(std::uint64_t payload);
 			static int hash12(std::uint32_t id);

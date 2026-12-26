@@ -12,7 +12,7 @@ namespace Brutus
 			CQEngine(std::string call, Speed speed, int hz, EngineOutput output, unsigned seed);
 			~CQEngine();
 			CQEngine(const CQEngine&) = delete;
-			CQEngine& operator=(const CQEngine&) = delete;
+			CQEngine &operator=(const CQEngine&) = delete;
 			void options(int capacity,
 						 int retries,
 						 WorkPreference preference,
@@ -23,7 +23,7 @@ namespace Brutus
 						 bool simultaneous = false,
 						 bool workDupes = false);
 			void setPreference(WorkPreference preference);
-			void hear(const Frame& frame);
+			void hear(const Frame &frame);
 			void step(double now);
     	private:
 			struct State;

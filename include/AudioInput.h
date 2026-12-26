@@ -26,7 +26,7 @@ class AudioInput
 	}
 
 	public:
-		QString start(const QAudioDevice& device);
+		QString start(const QAudioDevice &device);
 		bool failed() const;
 		void stop();
 		std::vector<std::int16_t> take();

@@ -23,7 +23,7 @@ void Transmitter::unkey()
 	state_ = State::unkeying;
 	++offAttempts_;
 
-	rig_.setPtt(port_,false,[this](QString error)
+	rig_.setPtt(port_, false, [this](QString error)
 	{
 		if (error.isEmpty())
 		{
@@ -62,27 +62,27 @@ void Transmitter::prepare()
 	};
 
 	const double origin = burst_.front().start;
-	const int samples = int(std::lround((std::max_element(burst_.begin(),burst_.end(),[](const auto& a,const auto& b) { return a.end()<b.end(); })->end()-origin)*Brutus::sampleRate));
+	const int samples = int(std::lround((std::max_element(burst_.begin(), burst_.end(), [](const auto &a,const auto &b) { return a.end()<b.end(); })->end()-origin)*Brutus::sampleRate));
 	std::vector<float> mixed(samples);
 
-	for (const auto& tx:burst_)
+	for (const auto &tx:burst_)
 	{
-		const auto wave = Brutus::modulate(tx.packet,tx.speed,tx.hz,0,tx.amplitude,tx.fec,tx.compact);
+		const auto wave = Brutus::modulate(tx.packet, tx.speed, tx.hz, 0, tx.amplitude, tx.fec, tx.compact);
 		const int offset = int(std::lround((tx.start-origin)*Brutus::sampleRate));
-		for(int i=0; i<int(wave.size()) && offset+i<int(mixed.size());++i)
+		for(int i=0; i<int(wave.size()) && offset+i<int(mixed.size()); ++i)
 		{
 			mixed[offset+i] += wave[i];
 		}
 	}
 
-	const float peak = std::accumulate(mixed.begin(),mixed.end(),0.f,[](float p,float x)
+	const float peak = std::accumulate(mixed.begin(), mixed.end(), 0.f, [](float p, float x)
 	{
-		return std::max(p,std::abs(x));
+		return std::max(p, std::abs(x));
 	});
 
 	if(peak > .95f)
 	{
-		for(auto& x:mixed)
+		for(auto &x:mixed)
 		{
 			x *= .95f/peak;
 		}
@@ -90,12 +90,12 @@ void Transmitter::prepare()
 	int phase = 0;
 	for (const auto x:mixed)
 	{
-		const auto sample = std::clamp(x,-1.f,1.f);
+		const auto sample = std::clamp(x, -1.f, 1.f);
 		phase += format_.sampleRate();
 		while (phase >= Brutus::sampleRate)
 		{
 			phase -= Brutus::sampleRate;
-			for (int c=0;c<format_.channelCount();++c)
+			for (int c=0; c<format_.channelCount(); ++c)
 			{
 				switch (format_.sampleFormat())
 				{
@@ -121,7 +121,7 @@ void Transmitter::prepare()
 	pcm_.setData(data);
 }
 
-QString Transmitter::open(const QAudioDevice& device, quint16 port, std::function<void(QString)> failed)
+QString Transmitter::open(const QAudioDevice &device, quint16 port, std::function<void(QString)> failed)
 {
 	if (state_ != State::idle)
 	{
@@ -197,11 +197,11 @@ void Transmitter::append(std::vector<Transmission> frames)
 		return;
 	}
 
-	for (auto& tx:frames)
+	for (auto &tx:frames)
 	{
 		queue_.push_back(std::move(tx));
 	}
-	std::stable_sort(queue_.begin(),queue_.end(),[](const auto& a,const auto& b)
+	std::stable_sort(queue_.begin(), queue_.end(), [](const auto &a, const auto &b)
 	{
 		return a.start < b.start;
 	});
@@ -223,9 +223,9 @@ void Transmitter::service(double now)
 			return std::max_element(
 				burst_.begin(),
 				burst_.end(),
-				[](const auto& a,const auto& b)
+				[](const auto &a, const auto &b)
 				{
-					return a.end()<b.end();
+					return a.end() < b.end();
 				})->end();
 		};
 
@@ -246,7 +246,7 @@ void Transmitter::service(double now)
 
 		prepare();
 		state_ = State::keying;
-		rig_.setPtt(port_,true,[this](QString error)
+		rig_.setPtt(port_, true, [this](QString error)
 		{
 			if (!error.isEmpty())
 			{
@@ -302,10 +302,11 @@ Brutus::Transmission *Transmitter::active()
 	}
 
 	const double at = burst_.front().start+sink_->processedUSecs() / 1e6;
-	const auto it = std::find_if(burst_.begin(),burst_.end(),[=](const Transmission& tx)
+	const auto it = std::find_if(burst_.begin(), burst_.end(), [=](const Transmission &tx)
 	{
-		return tx.end()>at;
+		return tx.end() > at;
 	});
 
-	return it == burst_.end()?nullptr:&*it;
+	return it == burst_.end() ? nullptr : &*it;
 }
+
