@@ -10,7 +10,7 @@ int main (int argc, char** argv)
 	app.setOrganizationName("Brutus");
 
 	const bool smoke = app.arguments().contains("--smoke");
-	app.setApplicationName(smoke?"BrutusQtSmoke":"BrutusQt");
+	app.setApplicationName(smoke?"BrutusSmoke":"Brutus");
 
 	MainWindow window;
 	window.show();
