@@ -114,7 +114,7 @@ namespace Brutus
 			listening = true;
 			const double callStart = cqStart + frameSeconds(speed, cq.zeroPayloadBits) + Misc::guard;
 			lo = callStart + frameSeconds(speed, maxZeroPayloadBits) - .3;
-			hi = callStart + 4 * frameSeconds(speed) + 3 * Misc::guard + .2 + Misc::slack;
+			hi = callStart + frameSeconds(speed) + 3 * Misc::guard + .2 + Misc::slack;
 		}
 
 		void hear(const Frame &f)
