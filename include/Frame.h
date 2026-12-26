@@ -24,7 +24,8 @@ namespace Brutus
 		int carrierHz;
 		int snr;
 		double endSeconds;
-		bool compact{};
+		int zeroPayloadBits{};
+		std::string reconstructedCallsign;
 		[[nodiscard]] FrameType kind() const;
 		[[nodiscard]] std::string callsign() const;
 		[[nodiscard]] bool isSignoff() const;

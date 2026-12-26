@@ -14,9 +14,8 @@ namespace Brutus
 		int hz;
 		double start;
 		double amplitude;
-		bool compact{};
 		FecScheme fec{FecScheme::polar};
-		[[nodiscard]] double end() const { return start + frameSeconds(speed, compact); }
+		[[nodiscard]] double end() const { return start + frameSeconds(speed, packet.zeroPayloadBits); }
 	};
 }
 

@@ -1,3 +1,5 @@
+#include <algorithm>
+#include <array>
 #include <cmath>
 #include <QString>
 
@@ -23,7 +25,7 @@ namespace Brutus
     */
 	int Misc::reportCaller(std::uint64_t payload)
 	{
-		return int((payload>>33) & 0xfff);
+		return int((payload >> 12) & 0xfff);
 	}
 
     /*
@@ -31,7 +33,7 @@ namespace Brutus
     */
 	int Misc::reportDx(std::uint64_t payload)
 	{
-		return int((payload>>24)&15);
+		return int((payload >> 3) & 15);
 	}
 
     /*
@@ -63,7 +65,7 @@ namespace Brutus
     */
 	int Misc::reportSnr(std::uint64_t payload)
 	{
-		return snr5(int((payload>>28)&31));
+		return snr5(int((payload >> 7) & 31));
 	}
 
     /*
@@ -71,7 +73,7 @@ namespace Brutus
     */
 	int Misc::reportBatch(std::uint64_t payload)
 	{
-		return int((payload>>22)&3);
+		return int((payload >> 1) & 3);
 	}
 
     /*
@@ -128,7 +130,7 @@ namespace Brutus
     */
 	std::uint64_t Misc::ackPayload(std::uint32_t caller,std::uint16_t dx,int batch)
 	{
-		return field(caller,17)|field(hash12(dx),5)|field(batch&3,1)|1;
+		return (std::uint64_t(caller & 0xfffffff) << 15) | (std::uint64_t(hash12(dx)) << 3) | (std::uint64_t(batch & 3) << 1) | 1;
 	}
 
     /*
@@ -136,7 +138,17 @@ namespace Brutus
     */
 	std::uint32_t Misc::ackCaller(std::uint64_t payload)
 	{
-		return std::uint32_t((payload>>17)&0xfffffff);
+		return std::uint32_t((payload >> 15) & 0xfffffff);
+	}
+
+	int Misc::ackDx(std::uint64_t payload) { return int((payload >> 3) & 0xfff); }
+	int Misc::ackBatch(std::uint64_t payload) { return int((payload >> 1) & 3); }
+	bool Misc::ackSignoff(std::uint64_t payload) { return (payload & 1) != 0; }
+
+	Packet Misc::ackPacket(std::uint32_t caller,std::uint16_t dx,int batch,bool signoff)
+	{
+		const auto payload = (std::uint64_t(caller & 0xfffffff) << 15) | (std::uint64_t(hash12(dx)) << 3) | (std::uint64_t(batch & 3) << 1) | unsigned(signoff);
+		return {MessageType::rogerReport, payload, 2};
 	}
 
     /*
@@ -159,7 +171,50 @@ namespace Brutus
     */
 	std::uint64_t Misc::cqPayload(std::string_view call,int batch,int width)
 	{
-		return field(encodeCallsign(call)+callsignPeriod,7)|field(batch&3,5)|field(1,2)|(width&3);
+		return cqPacket(call,batch,width).payload;
+	}
+
+	Packet Misc::cqPacket(std::string_view call,int batch,int width)
+	{
+		const auto code = static_cast<std::uint64_t>(width & 3);
+		if (call.size() <= 7)
+		{
+			const int callBits = std::array{6,11,16,21,27,32,37}.at(call.size()-1);
+			return {MessageType::control, (encodeCallsign(call) << 7) | (std::uint64_t(batch & 3) << 5) | (std::uint64_t(1) << 2) | code, 45 - callBits - 7};
+		}
+		const std::uint64_t radix7 = callsignPeriod;
+		const std::uint64_t slot = radix7 + (std::uint64_t(stationId(call)) << 5) + call.size();
+		return {MessageType::control, (slot << 7) | (std::uint64_t(batch & 3) << 5) | (std::uint64_t(1) << 2) | code, 1};
+	}
+
+	Packet Misc::callPacket(std::string_view call,int snr,int dxHash,int batch)
+	{
+		const int report = report3(snr);
+		if (call.size() <= 7)
+		{
+			const int callBits = std::array{6,11,16,21,27,32,37}.at(call.size()-1);
+			const auto payload = (encodeCallsign(call) << 8) | (std::uint64_t(report) << 4) | (std::uint64_t(dxHash & 3) << 2) | std::uint64_t(batch & 3);
+			return {MessageType::call, payload, 45 - callBits - 8};
+		}
+		const auto payload = (std::uint64_t(stationId(call)) << 13) | (std::uint64_t(call.size()) << 8) | (std::uint64_t(1) << 7) | (std::uint64_t(report) << 4) | (std::uint64_t(dxHash & 3) << 2) | std::uint64_t(batch & 3);
+		return {MessageType::call, payload, 4};
+	}
+
+	std::vector<Packet> Misc::fragmentPackets(std::string_view call)
+	{
+		std::vector<Packet> result;
+		if (call.size() <= 7) return result;
+		const auto tag = stationId(call) & 31;
+		for (std::size_t offset = 0, part = 0; offset < call.size(); ++part)
+		{
+			const auto count = std::min<std::size_t>(7, call.size() - offset);
+			const auto segment = encodeCallsign(call.substr(offset, count));
+			const int codeBits = std::array{6,11,16,21,27,32,37}.at(count-1);
+			const int subtype = std::array{6,7,0}.at(part);
+			result.push_back({MessageType::control, (segment << 8) | (std::uint64_t(tag) << 3) | unsigned(subtype), 45 - codeBits - 8});
+			offset += count;
+		}
+		return result;
 	}
 
     /*
@@ -167,7 +222,7 @@ namespace Brutus
     */
 	int Misc::cqWidth(std::uint64_t payload)
 	{
-		return (payload>>7)>=callsignPeriod ? widths[payload&3] : widths[3]; 
+		return widths[payload & 3];
 	}
 
     /*
@@ -175,7 +230,12 @@ namespace Brutus
     */
 	std::uint64_t Misc::reportPayload(std::uint32_t caller,std::uint16_t dx,int snr,int batch)
 	{
-		return field(hash12(caller),33)|field(report5(snr),28)|field(hash4(dx),24)|field(batch&3,22);
+		return (std::uint64_t(hash12(caller)) << 12) | (std::uint64_t(report5(snr)) << 7) | (std::uint64_t(hash4(dx)) << 3) | (std::uint64_t(batch & 3) << 1);
+	}
+
+	Packet Misc::reportPacket(std::uint32_t caller,std::uint16_t dx,int snr,int batch,bool retry)
+	{
+		return {MessageType::report, reportPayload(caller, dx, snr, batch) | unsigned(retry), 21};
 	}
 
 
@@ -187,7 +247,8 @@ namespace Brutus
 		std::uint32_t value = 2166136261u;
 		for(const char c:call)
 		{
-			value = (value^static_cast<unsigned char>(c))*16777619u;
+			const auto normalized = c >= 'a' && c <= 'z' ? char(c - 'a' + 'A') : c;
+			value = (value^static_cast<unsigned char>(normalized))*16777619u;
 		}
 		return value & 0xfffffff;
 	}

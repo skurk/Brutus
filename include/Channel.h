@@ -34,6 +34,7 @@ namespace Brutus
 				Clock start;
 				double hz;
 				double score;
+				int nextZeroPayloadBits{maxZeroPayloadBits};
 			};
 	
 			const Speed speed_;
@@ -52,6 +53,7 @@ namespace Brutus
 			std::vector<int> reverse_;
 			std::vector<Peak> pending_;
 			std::vector<Frame> recent_;
+			std::vector<Frame> recentFragments_;
 	
 			std::array<std::vector<double>, 3> scores_;
 			std::array<std::vector<int>, 3> offsets_;
@@ -64,10 +66,10 @@ namespace Brutus
 	
 			void store(Peak peak);
 			void search();
-			std::optional<Frame> decode(Peak peak);
+			std::optional<Frame> decode(Peak peak, int zeroPayloadBits);
 			void decodeReady(const Callback &emitFrame);
 
-			std::optional<Packet> decodeSymbols(const std::array<Complex, symbols> &signal, const std::array<Complex, pilotCount> &channel, Complex reference, double noise, bool compact);
+			std::optional<Packet> decodeSymbols(const std::array<Complex, symbols> &signal, const std::array<Complex, pilotCount> &channel, Complex reference, double noise, int zeroPayloadBits);
 
 			std::int16_t sample(Clock index);
 

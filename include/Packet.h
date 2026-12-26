@@ -9,6 +9,7 @@ namespace Brutus
     {
         MessageType type;
         std::uint64_t payload;
+        int zeroPayloadBits{};
         bool operator==(const Packet&) const = default;
     };
 }

@@ -26,8 +26,8 @@ int main (int argc, char** argv)
 		{
 			if (!window.smokeTestPassed())
 			{
-				qWarning("Simulator did not display a decoded CQ.");
-				app.exit(window.smokeTestPassed()?0:1);
+				qWarning("Simulator CQ or variable-format codec smoke checks failed.");
+				app.exit(1);
 			}
 		});
 	}

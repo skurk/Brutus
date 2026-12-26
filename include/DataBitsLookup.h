@@ -7,7 +7,7 @@
 // It skips the preamble and pilot symbols, recording each data symbol's position
 // and how many pilots precede it.
 // The receiver uses those positions to extract bits and compensate for channel changes
-// between pilots. Separate tables cover full frames (126 data bits) and compact frames (82).
+// between pilots. The tables cover legacy full and z=22 layouts; variable frames use runtime positions.
 
 namespace Brutus::detail
 {

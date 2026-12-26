@@ -2,6 +2,7 @@
 #include <cmath>
 #include <limits>
 #include <numbers>
+#include <numeric>
 #include <stdexcept>
 
 #include "ModemSettings.h"
@@ -14,7 +15,21 @@ namespace Brutus
 	constexpr int packetBits = 63;
 	constexpr std::uint64_t payloadMask = (1ULL << 45) - 1;
 	constexpr std::string_view alphabet = " 0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ/";
+	constexpr std::array<int, 7> base38Bits{6,11,16,21,27,32,37};
 	constexpr double pi = std::numbers::pi;
+
+	int base38LengthForBits(int bits)
+	{
+		for (int n = 1; n <= 7; ++n) if (base38Bits[n-1] == bits) return n;
+		return 0;
+	}
+
+	std::uint64_t base38Limit(int characters)
+	{
+		std::uint64_t value = 1;
+		for (int i = 0; i < characters; ++i) value *= 38;
+		return value;
+	}
 
 	// LDPC encoders fixed connection pattern
 	constexpr std::array<std::array<int, 4>, packetBits> edges
@@ -419,27 +434,19 @@ namespace Brutus
     */
 	std::string_view kindName(FrameType kind)
 	{
-		constexpr std::array<std::string_view, 9> names
+		constexpr std::array<std::string_view, 10> names
 		{
-			"CQ",
-			"CALL_NOW",
-			"QSY",
-			"DONE",
-			"CALL",
-			"RPT",
-			"R_RPT",
-			"ID",
-			"Unknown"
+			"CQ", "CALL_NOW", "QSY", "DONE", "CALL", "RPT", "R_RPT", "ID", "FRAGMENT", "Unknown"
 		};
 		return names.at(static_cast<std::size_t>(kind));
 	}
 
     /*
-    ** Validate callsign (1-7 first characters)
+    ** Validate callsigns from one through nineteen characters
     */
 	bool validCallsign(std::string_view call)
 	{
-		return !call.empty() && call.size() <= 7 && std::all_of(call.begin(), call.end(), [](char c)
+		return !call.empty() && call.size() <= 19 && std::all_of(call.begin(), call.end(), [](char c)
 		{
 			const auto i = alphabet.find(c >= 'a' && c <= 'z' ? char(c - 'a' + 'A') : c);
 			return i != 0 && i != std::string_view::npos;
@@ -451,16 +458,9 @@ namespace Brutus
     */
 	std::uint64_t encodeCallsign(std::string_view call)
 	{
-		if (!validCallsign(call))
-		{
-			throw std::invalid_argument("Invalid callsign");
-		}
+		if (!validCallsign(call) || call.size() > 7) throw std::invalid_argument("Short callsign encoding supports 1-7 characters");
 		std::uint64_t value = 0;
-		for (std::size_t i = 0; i < 7; ++i)
-		{
-			const char c = i < call.size() ? call[i] : ' ';
-			value = value * 38 + alphabet.find(c >= 'a' && c <= 'z' ? char(c - 'a' + 'A') : c);
-		}
+		for (const char c : call) value = value * 38 + alphabet.find(c >= 'a' && c <= 'z' ? char(c - 'a' + 'A') : c);
 		return value;
 	}
 
@@ -469,18 +469,19 @@ namespace Brutus
     */
 	std::string decodeCallsign(std::uint64_t value)
 	{
-		std::string call(7, ' ');
+		return decodeCallsign(value, 7);
+	}
+
+	std::string decodeCallsign(std::uint64_t value, int characters)
+	{
+		if (characters < 1 || characters > 7 || value >= base38Limit(characters)) return {};
+		std::string call(static_cast<std::size_t>(characters), ' ');
 		for (auto it = call.rbegin(); it != call.rend(); ++it)
 		{
 			*it = alphabet[value % 38];
 			value /= 38;
 		}
-		const auto first = call.find_first_not_of(' ');
-		if (first == std::string::npos)
-		{
-			return {};
-		}
-		return call.substr(first, call.find_last_not_of(' ') - first + 1);
+		return call;
 	}
 
     /*
@@ -488,25 +489,30 @@ namespace Brutus
     */
 	std::uint64_t encodePacket(Packet packet)
 	{
-		if (packet.payload > payloadMask || static_cast<unsigned>(packet.type) > 3)
+		if (packet.zeroPayloadBits < 0 || packet.zeroPayloadBits > maxZeroPayloadBits ||
+			packet.payload > (payloadMask >> packet.zeroPayloadBits) || static_cast<unsigned>(packet.type) > 3)
 		{
 			throw std::invalid_argument("Invalid Brutus packet");
 		}
-		const auto info = (static_cast<std::uint64_t>(packet.type) << 45) | packet.payload;
+		const auto wirePayload = packet.payload << packet.zeroPayloadBits;
+		const auto info = (static_cast<std::uint64_t>(packet.type) << 45) | wirePayload;
 		return (info << 16) | crc16(info);
 	}
 
     /*
     ** Check top bit and CRC, return no packet if validation fails.
     */
-	std::optional<Packet> decodePacket(std::uint64_t word)
+	std::optional<Packet> decodePacket(std::uint64_t word, int zeroPayloadBits)
 	{
+		if (zeroPayloadBits < 0 || zeroPayloadBits > maxZeroPayloadBits) return std::nullopt;
 		const auto info = word >> 16;
-		if ((word >> 63) != 0 || static_cast<std::uint16_t>(word) != crc16(info))
+		const auto wirePayload = info & payloadMask;
+		const auto lowMask = zeroPayloadBits == 0 ? 0ULL : ((1ULL << zeroPayloadBits) - 1);
+		if ((word >> 63) != 0 || static_cast<std::uint16_t>(word) != crc16(info) || (wirePayload & lowMask) != 0)
 		{
 			return std::nullopt;
 		}
-		return Packet{static_cast<MessageType>(info >> 45), info &payloadMask};
+		return Packet{static_cast<MessageType>(info >> 45), wirePayload >> zeroPayloadBits, zeroPayloadBits};
 	}
 
     /*
@@ -535,39 +541,44 @@ namespace Brutus
 		return code;
 	}
 
-    /*
-    ** Select the 82 LDPC bits from compact report
-    */
-	constexpr std::array<int, shortCodedBits> compactPositions = []
+	int interleaveStride(int count)
 	{
-		std::array<int, shortCodedBits> result{};
-		int at = 0;
-		for (int i = 0; i < 25; ++i)
+		for (int stride = 5; ; ++stride)
 		{
-			result[at++] = i;
+			if (std::gcd(stride, count) == 1) return stride;
 		}
-		for (int i = 47; i < packetBits; ++i)
-		{
-			 result[at++] = i;
-		}
-		for (int i = 0; i < 41; ++i)
-		{
-			result[at++] = packetBits + i * packetBits / 41;
-		}
-		return result;
-	}();
+	}
 
-    /*
-    ** Select and interleave bits from compactPositions
-    */
-	std::array<int, shortCodedBits> encodeShortCodeword(Packet packet)
+	std::vector<int> retainedPositions(int zeroPayloadBits)
+	{
+		if (zeroPayloadBits < 0 || zeroPayloadBits > maxZeroPayloadBits) throw std::invalid_argument("Invalid shortening");
+		const int systematic = packetBits - zeroPayloadBits;
+		std::vector<int> positions;
+		positions.reserve(2 * systematic);
+		for (int i = 0; i < packetBits; ++i)
+		{
+			if (i < 47 - zeroPayloadBits || i >= 47) positions.push_back(i);
+		}
+		for (int j = 0; j < systematic; ++j) positions.push_back(packetBits + j * packetBits / systematic);
+		return positions;
+	}
+
+	std::vector<int> encodeVariableCodeword(Packet packet)
 	{
 		const auto raw = encodeLdpcRaw(packet);
+		const auto positions = retainedPositions(packet.zeroPayloadBits);
+		const int stride = interleaveStride(static_cast<int>(positions.size()));
+		std::vector<int> output(positions.size());
+		for (int i = 0; i < static_cast<int>(positions.size()); ++i) output[(i * stride) % positions.size()] = raw[positions[i]];
+		return output;
+	}
+
+	std::array<int, shortCodedBits> encodeShortCodeword(Packet packet)
+	{
+		packet.zeroPayloadBits = 22;
+		const auto variable = encodeVariableCodeword(packet);
 		std::array<int, shortCodedBits> result{};
-		for (int i = 0; i < shortCodedBits; ++i)
-		{
-			result[i * 5 % shortCodedBits] = raw[compactPositions[i]];
-		}
+		std::copy(variable.begin(), variable.end(), result.begin());
 		return result;
 	}
 
@@ -592,7 +603,7 @@ namespace Brutus
     /*
     ** Runs soft-input min-sum decoding process (up to 60 iterations), then validate CRC
     */
-	std::optional<Packet> decodeLdpcChannel(std::span<const double, codedBits> input)
+	std::optional<Packet> decodeLdpcChannel(std::span<const double, codedBits> input, int zeroPayloadBits = 0)
 	{
 		std::array<double, codedBits> channel{}, total{};
 		std::copy(input.begin(), input.end(), channel.begin());
@@ -620,7 +631,7 @@ namespace Brutus
 				{
 					word = (word << 1) | static_cast<unsigned>(hard[i]);
 				}
-				return decodePacket(word);
+				return decodePacket(word, zeroPayloadBits);
 			}
 			if (iteration == 60)
 			{
@@ -686,25 +697,22 @@ namespace Brutus
 	}
 
     /*
-    ** Reconstruct omitted bits, decode LDPC and check compact-format constraints
+    ** Reconstruct shortened bits and decode a variable-length LDPC frame
     */
+	std::optional<Packet> decodeVariableCodeword(std::span<const double> input, int zeroPayloadBits)
+	{
+		const auto positions = retainedPositions(zeroPayloadBits);
+		if (input.size() != positions.size()) return std::nullopt;
+		std::array<double, codedBits> channel{};
+		for (int i = 47 - zeroPayloadBits; i <= 46; ++i) channel[i] = 30;
+		const int stride = interleaveStride(static_cast<int>(positions.size()));
+		for (int i = 0; i < static_cast<int>(positions.size()); ++i) channel[positions[i]] = input[(i * stride) % positions.size()];
+		return decodeLdpcChannel(channel, zeroPayloadBits);
+	}
+
 	std::optional<Packet> decodeShortCodeword(std::span<const double, shortCodedBits> input)
 	{
-		std::array<double, codedBits> channel{};
-		for (int i = 25; i < 47; ++i)
-		{
-			channel[i] = 30;
-		}
-		for (int i = 0; i < shortCodedBits; ++i)
-		{
-			channel[compactPositions[i]] = input[i * 5 % shortCodedBits];
-		}
-		const auto packet = decodeLdpcChannel(channel);
-		if (!packet || (encodePacket(*packet) >> 16 & ((1ULL << 22) - 1)) != 0)
-		{
-			return std::nullopt;
-		}
-		return packet;
+		return decodeVariableCodeword(input, 22);
 	}
 
     /*
@@ -740,30 +748,47 @@ namespace Brutus
     */
 	FrameType Frame::kind() const
 	{
+		const auto payload = packet.payload;
+		if (packet.zeroPayloadBits < 0 || packet.zeroPayloadBits > maxZeroPayloadBits) return FrameType::unknown;
 		switch (packet.type)
 		{
 			case MessageType::call:
-				return FrameType::call;
-			case MessageType::report:
-				return FrameType::report;
-			case MessageType::rogerReport:
-				return FrameType::rogerReport;
-			case MessageType::control:
-				switch ((packet.payload >> 2) & 7) {
-					case 1:
-						return FrameType::cq;
-					case 2:
-						return FrameType::callNow;
-					case 3:
-						return FrameType::qsy;
-					case 4:
-						return FrameType::done;
-					case 5:
-						return FrameType::id;
-					default:
-						return FrameType::unknown;
+				if (packet.zeroPayloadBits == 4 && ((payload >> 7) & 1) != 0)
+					return ((payload >> 8) & 31) >= 8 && ((payload >> 8) & 31) <= 19 ? FrameType::call : FrameType::unknown;
+				if (((payload >> 7) & 1) != 0) return FrameType::unknown;
+				{
+					const int n = base38LengthForBits(45 - packet.zeroPayloadBits - 8);
+					return n && (payload >> 8) < base38Limit(n) ? FrameType::call : FrameType::unknown;
 				}
-		}
+			case MessageType::report:
+				return packet.zeroPayloadBits == 21 ? FrameType::report : FrameType::unknown;
+			case MessageType::rogerReport:
+				return packet.zeroPayloadBits == 2 || packet.zeroPayloadBits == 0 ? FrameType::rogerReport : FrameType::unknown;
+			case MessageType::control:
+				if (packet.zeroPayloadBits == 0 || packet.zeroPayloadBits == 5 || packet.zeroPayloadBits == 10 || packet.zeroPayloadBits == 16 || packet.zeroPayloadBits == 21 || packet.zeroPayloadBits == 26 || packet.zeroPayloadBits == 31)
+				{
+					const int n = base38LengthForBits(45 - packet.zeroPayloadBits - 8);
+					const auto subtype = int(payload & 7);
+					return n && (subtype == 6 || subtype == 7 || (packet.zeroPayloadBits != 0 && subtype == 0)) && (payload >> 8) < base38Limit(n) ? FrameType::fragment : FrameType::unknown;
+				}
+				if (((payload >> 2) & 7) == 1)
+				{
+					const int n = base38LengthForBits(45 - packet.zeroPayloadBits - 7);
+					const auto slot = payload >> 7;
+					if (packet.zeroPayloadBits == 1 && slot >= base38Limit(7))
+					{
+						const auto callSlot = slot - base38Limit(7);
+						return slot < 2 * base38Limit(7) && (callSlot >> 5) <= 0xfffffff && (callSlot & 31) >= 8 && (callSlot & 31) <= 19 ? FrameType::cq : FrameType::unknown;
+					}
+					return n && slot < base38Limit(n) ? FrameType::cq : FrameType::unknown;
+				}
+				switch ((payload >> 2) & 7) {
+					case 2: return packet.zeroPayloadBits == 0 ? FrameType::callNow : FrameType::unknown;
+					case 3: return packet.zeroPayloadBits == 0 ? FrameType::qsy : FrameType::unknown;
+					case 4: return packet.zeroPayloadBits == 0 ? FrameType::done : FrameType::unknown;
+					case 5: return packet.zeroPayloadBits == 0 ? FrameType::id : FrameType::unknown;
+				}
+			}
 		return FrameType::unknown;
 	}
 
@@ -772,14 +797,22 @@ namespace Brutus
     */
 	std::string Frame::callsign() const
 	{
-		if (kind() == FrameType::call || kind() == FrameType::cq)
+		const auto frameKind = kind();
+		if (!reconstructedCallsign.empty()) return reconstructedCallsign;
+		if (frameKind == FrameType::call)
 		{
-			return decodeCallsign(packet.payload >> 7);
+			if (packet.zeroPayloadBits == 4) return {};
+			const int n = base38LengthForBits(45 - packet.zeroPayloadBits - 8);
+			return n ? decodeCallsign(packet.payload >> 8, n) : std::string{};
 		}
-		if (kind() == FrameType::id)
+		if (frameKind == FrameType::cq)
 		{
-			return decodeCallsign((((packet.payload >> 5) & 0xFFFFFFFFFULL) << 2) | (packet.payload & 3));
+			const auto code = packet.payload >> 7;
+			if (packet.zeroPayloadBits == 1 && code >= base38Limit(7)) return {};
+			const int n = base38LengthForBits(45 - packet.zeroPayloadBits - 7);
+			return n ? decodeCallsign(code, n) : std::string{};
 		}
+		if (frameKind == FrameType::id) return decodeCallsign((((packet.payload >> 5) & 0xFFFFFFFFFULL) << 2) | (packet.payload & 3));
 		return {};
 	}
 
@@ -814,40 +847,34 @@ namespace Brutus
     /*
     ** Convert packet into modulated audio for transmission
     */
-	std::vector<float> modulate(Packet packet, Speed speed, double centerHz, double phase, double amplitude, FecScheme scheme, bool compact)
+	std::vector<float> modulate(Packet packet, Speed speed, double centerHz, double phase, double amplitude, FecScheme scheme)
 	{
-		const int sps = symbolSamples(speed), count = frameSamples(speed, compact), symbolCount = compact ? shortSymbols : symbols;
-		std::array<int, codedBits> full{};
-		std::array<int, shortCodedBits> shortened{};
-
-		if (compact)
-		{
-			shortened = encodeShortCodeword(packet);
-		}
+		const int z = packet.zeroPayloadBits;
+		const int n = transmittedBits(z);
+		const int sps = symbolSamples(speed), count = frameSamples(speed, z), symbolCount = dataSymbols(z);
+		std::vector<int> encoded;
+		if (z > 0) encoded = encodeVariableCodeword(packet);
 		else
 		{
-			full = encodeCodeword(packet,scheme);
+			const auto full = encodeCodeword(packet, scheme);
+			encoded.assign(full.begin(), full.end());
 		}
 
 		std::array<int, symbols> signs{};
 		std::copy(preamble.begin(), preamble.end(), signs.begin());
-		for (int p = 0; p < pilotCount; ++p)
-		{
-			signs[preambleLength + (p + 1) * (compact ? shortCodedBits : codedBits) / pilotCount + p] = pilots[p];
-		}
+		for (int p = 0; p < pilotCount; ++p) signs[preambleLength + (p + 1) * n / pilotCount + p] = pilots[p];
 
 		int bit = 0;
 		int pilot = 0;
-
 		for (int k = preambleLength; k < symbolCount; ++k)
 		{
-			const int pilotAt = preambleLength + (pilot + 1) * (compact ? shortCodedBits : codedBits) / pilotCount + pilot;
+			const int pilotAt = preambleLength + (pilot + 1) * n / pilotCount + pilot;
 			if (pilot < pilotCount && k == pilotAt)
 			{
 				++pilot;
 				continue;
 			}
-			signs[k] = (compact ? shortened[bit++] : full[bit++]) == 0 ? 1 : -1;
+			signs[k] = encoded[bit++] == 0 ? 1 : -1;
 		}
 
 		static const auto pulses = []

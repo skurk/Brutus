@@ -2,7 +2,10 @@
 
 #include <cstdint>
 #include <QString>
+#include <string_view>
+#include <vector>
 
+#include "Packet.h"
 #include "Speed.h"
 #include "EngineOutput.h"
 
@@ -30,6 +33,14 @@ namespace Brutus
 			static std::uint32_t ackCaller(std::uint64_t payload);
 			static Speed replySpeed(int snr,Speed cqSpeed);
 			static std::uint64_t cqPayload(std::string_view call,int batch,int width);
+			static Packet cqPacket(std::string_view call,int batch,int width);
+			static Packet callPacket(std::string_view call,int snr,int dxHash,int batch);
+			static std::vector<Packet> fragmentPackets(std::string_view call);
+			static Packet reportPacket(std::uint32_t caller,std::uint16_t dx,int snr,int batch,bool retry);
+			static Packet ackPacket(std::uint32_t caller,std::uint16_t dx,int batch,bool signoff = false);
+			static int ackDx(std::uint64_t payload);
+			static int ackBatch(std::uint64_t payload);
+			static bool ackSignoff(std::uint64_t payload);
 			static int report5(int snr);
 			static std::uint64_t reportPayload(std::uint32_t caller,std::uint16_t dx,int snr,int batch);
 			static int cqWidth(std::uint64_t payload);

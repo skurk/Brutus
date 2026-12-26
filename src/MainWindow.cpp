@@ -31,6 +31,7 @@
 #include <QVBoxLayout>
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <complex>
@@ -39,6 +40,8 @@
 #include <map>
 #include <numbers>
 #include <random>
+#include <string_view>
+#include <vector>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -55,6 +58,7 @@
 #include "Waterfall.h"
 #include "Monitor.h"
 #include "Misc.h"
+#include "ModemSettings.h"
 
 namespace Brutus
 {
@@ -113,7 +117,7 @@ namespace Brutus
 			!std::any_of(call.begin(),call.end(),[](QChar c) { return c.isDigit(); }) ||
 			!std::any_of(call.begin(),call.end(),[](QChar c) { return c.isLetter();}))
 		{
-			status_->setText("Enter a callsign (up to seven characters).");
+			status_->setText("Enter a callsign (up to 19 characters).");
 			return {};
 		}
 
@@ -931,7 +935,11 @@ namespace Brutus
 		auto *op = new QVBoxLayout(operation);
 		op->setContentsMargins(8, 8, 8, 8);
 
-		role_->addItems({"CQ", "S&P"});
+		role_->addItems(
+		{
+			"CQ",
+			"S&P"
+		});
 		role_->setCurrentIndex(1);
 		role_->hide();
 
@@ -965,7 +973,11 @@ namespace Brutus
 		preferred_->setCurrentIndex(std::clamp(settings_.value("preferred", 1).toInt(), 0, 3));
 		preferred_->setMinimumWidth(175);
 		card->addWidget(preferred_, 1, 10);
-		preset_->addItems({"20m - 14077 kHz", "Custom"});
+		preset_->addItems(
+		{
+			"20m - 14077 kHz",
+			"Custom"
+		});
 		preset_->setCurrentIndex(settings_.value("preset", 0).toInt());
 		card->addWidget(preset_, 1, 11);
 		dial_->setText(settings_.value("dialKhz", "14077.000").toString());
@@ -1108,7 +1120,7 @@ namespace Brutus
 		tabs->addTab(options,"Settings");
 		auto *form = new QFormLayout(options);
 		callsign_->setText(settings_.value("callsign", "LB5SH").toString());
-		callsign_->setMaxLength(20);
+		callsign_->setMaxLength(19);
 		form->addRow("Callsign", callsign_);
 		locator_->setText(settings_.value("locator").toString());
 		locator_->setMaxLength(6);
@@ -1556,6 +1568,108 @@ namespace Brutus
 
 	bool MainWindow::smokeTestPassed()
 	{
+		const auto roundTrips = [](Packet packet)
+		{
+			const auto encoded = encodeVariableCodeword(packet);
+			std::vector<double> soft(encoded.size());
+			for (std::size_t i=0; i < encoded.size(); ++i)
+			{
+				soft[i] = encoded[i] ? -30.0 : 30.0;
+			}
+			return decodeVariableCodeword(soft, packet.zeroPayloadBits) == packet;
+		};
+
+		const std::array<std::string_view,3> calls
+		{
+			"K1A",
+			"W1AWXYZ",
+			"ABCDEFGHIJKLMNOPQRS"
+		};
+
+		for (const auto call : calls)
+		{
+			const auto cq = Misc::cqPacket(call, 2, 1);
+			const auto tx = Misc::callPacket(call, -8, 2, 1);
+
+			if (!roundTrips(cq) || !roundTrips(tx) ||
+				modulate(cq, Speed::fast, 1500, 0, .3, FecScheme::ldpc).size() != std::size_t(frameSamples(Speed::fast, cq.zeroPayloadBits)) ||
+				modulate(tx, Speed::fast, 1500, 0, .3, FecScheme::ldpc).size() != std::size_t(frameSamples(Speed::fast, tx.zeroPayloadBits)))
+			{
+				return false;
+			}
+
+			Frame cqFrame
+			{
+				cq,
+				Speed::fast,
+				1500,
+				0,
+				1.0,
+				cq.zeroPayloadBits,
+				""
+			};
+
+			Frame callFrame
+			{
+				tx,
+				Speed::fast,
+				1500,
+				0,
+				1.0,
+				tx.zeroPayloadBits,
+				""
+			};
+
+			if (cqFrame.kind() != FrameType::cq ||
+				callFrame.kind() != FrameType::call)
+			{
+				return false;
+			}
+
+			if (call.size() <= 7 &&
+				(cqFrame.callsign() != std::string(call) ||
+				callFrame.callsign() != std::string(call)))
+			{
+				return false;
+			}
+
+			if (call.size() > 7)
+			{
+				const auto parts = Misc::fragmentPackets(call);
+
+				if (parts.size() != 3)
+				{
+					return false;
+				}
+
+				for (const auto &part : parts)
+				{
+					Frame fragment
+					{
+						part,
+						Speed::fast,
+						1500,
+						0,
+						1.0,
+						part.zeroPayloadBits,
+						""
+					};
+
+					if (fragment.kind() != FrameType::fragment || !roundTrips(part))
+					{
+						return false;
+					}
+				}
+			}
+		}
+		for (int z=0; z <= maxZeroPayloadBits; ++z)
+		{
+			if (frameSamples(Speed::fast, z) != (30 + transmittedBits(z)) * symbolSamples(Speed::fast))
+			{
+				return false;
+			}
+		}
+
 		for (int row=0; row<events_->rowCount(); ++row)
 		{
 			if (events_->item(row,1)->text() == "CQ")

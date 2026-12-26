@@ -42,7 +42,18 @@ namespace Brutus {
 		CallFrequency choose;
 		std::function<double()> amp;
 
-		State(std::string c, std::string d, std::uint16_t id, int h, EngineOutput o, unsigned seed):call(std::move(c)), dx(std::move(d)), dxId(id), hz(h), out(std::move(o)), rng(seed)
+		State(std::string c,
+				std::string d,
+				std::uint16_t id,
+				int h,
+				EngineOutput o,
+				unsigned seed)
+			:	call(std::move(c)),
+				dx(std::move(d)),
+				dxId(id),
+				hz(h),
+				out(std::move(o)),
+				rng(seed)
 		{
 		}
 
@@ -73,25 +84,26 @@ namespace Brutus {
 							hz, low+margin, high-margin);
 			const int r = Misc::report3(received);
 			sent = Misc::snr3(r);
-			const auto p = Misc::field(encodeCallsign(call), 7)|Misc::field(r, 4)|Misc::field(Misc::dxHash(dxId), 2)|dxBatch;
-			const double start = replyAt(end);
-
+			auto packet = Misc::callPacket(call, received, Misc::dxHash(dxId), dxBatch);
+			double callStart = replyAt(end);
+			for (const auto &fragment : Misc::fragmentPackets(call))
+			{
+				out.send({fragment, speed, hz, callStart, amp ? amp() : .3, FecScheme::ldpc});
+				callStart += frameSeconds(speed, fragment.zeroPayloadBits) + Misc::guard;
+			}
+			const double start = callStart;
 			out.send(
 			{
-				{
-					MessageType::call,
-					p
-				},
+				packet,
 				speed,
 				hz,
 				start,
 				amp ? amp() : .3,
-				false,
 				FecScheme::ldpc
 			});
 
 			phase = Phase::called;
-			deadline = start+3*frameSeconds(speed)+Misc::maxCallers*frameSeconds(Speed::deep)+5;
+			deadline = start + 3 * frameSeconds(speed, packet.zeroPayloadBits) + Misc::maxCallers * frameSeconds(Speed::deep) + 5;
 
 			Misc::notify(out,
 			{
@@ -206,7 +218,7 @@ namespace Brutus {
 
 			const auto p = f.packet.payload;
 
-			if(f.kind() == FrameType::cq && decodeCallsign(p>>7) == dx)
+			if(f.kind() == FrameType::cq && f.callsign() == dx)
 			{
 				if(phase == Phase::awaitingCq)
 				{
@@ -218,22 +230,19 @@ namespace Brutus {
 					const double start = f.endSeconds+Misc::guard;
 					out.send(
 					{
-						{
-							MessageType::rogerReport,
-							Misc::ackPayload(
-								Misc::stationId(call),
-								dxId,
-								dxBatch)
-						},
+						Misc::ackPacket(
+							Misc::stationId(call),
+							dxId,
+							dxBatch,
+							true),
 						f.speed,
 						hz,
 						start,
 						amp ? amp() : .3,
-						false,
 						FecScheme::ldpc
 					});
 					phase = Phase::sending73;
-					deadline = start + frameSeconds(f.speed);
+					deadline = start + frameSeconds(f.speed, 2);
 					Misc::notify(out,
 					{
 						Activity::confirming,
@@ -269,7 +278,7 @@ namespace Brutus {
 			}
 			else if(f.kind() == FrameType::rogerReport &&
 					phase == Phase::called &&
-					!(p&1) &&
+					f.packet.zeroPayloadBits == 0 && !(p&1) &&
 					f.speed <= speed &&
 					int((p>>7)&15) == Misc::hash4(dxId) &&
 					int((p>>5)&3) == dxBatch &&
@@ -306,14 +315,30 @@ namespace Brutus {
 		}
 	};
 
-	SearchAndPounceEngine::SearchAndPounceEngine(std::string call, std::string dx, std::uint16_t id, int hz, EngineOutput out, unsigned seed)
-		:state_(std::make_unique<State>(std::move(call), std::move(dx), id, hz, std::move(out),seed))
+	SearchAndPounceEngine::SearchAndPounceEngine(
+				std::string call,
+				std::string dx,
+				std::uint16_t id,
+				int hz,
+				EngineOutput out,
+				unsigned seed)
+		: state_(
+				std::make_unique<State>(std::move(call),
+				std::move(dx),
+				id,
+				hz,
+				std::move(out),seed)
+			)
 	{
 	}
 
 	SearchAndPounceEngine::~SearchAndPounceEngine( )= default;
 
-	void SearchAndPounceEngine::options(int retryCount, CallFrequency chooseHz, std::function<double()> amplitude, bool simulateMissedReport)
+	void SearchAndPounceEngine::options(
+				int retryCount,
+				CallFrequency chooseHz,
+				std::function<double()> amplitude,
+				bool simulateMissedReport)
 	{
 		state_->retries = std::clamp(retryCount, 0, 10);
 		state_->choose = std::move(chooseHz);

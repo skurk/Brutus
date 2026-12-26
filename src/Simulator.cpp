@@ -259,8 +259,7 @@ namespace Brutus
 							tx.hz,
 							0,
 							tx.amplitude,
-							tx.fec,
-							tx.compact
+							tx.fec
 						),
 						local
 					});
@@ -400,7 +399,7 @@ namespace Brutus
 
 				if (f.kind()==FrameType::cq)
 				{
-					const auto name = decodeCallsign(p>>7);
+					const auto name = f.callsign();
 					const auto id = std::uint16_t(Misc::stationId(name));
 					if (id == std::uint16_t(Misc::stationId(settings.callsign)))
 					{

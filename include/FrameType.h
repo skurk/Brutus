@@ -10,8 +10,9 @@ namespace Brutus
         done,
         call,
         report,
-        rogerReport,
-        id,
+		rogerReport,
+		id,
+		fragment,
 		unknown
     };
 

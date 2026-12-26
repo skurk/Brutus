@@ -76,18 +76,9 @@ namespace Brutus
 			return candidate.previous ? std::max(adaptive, static_cast<Speed>(std::min(int(Speed::deep), int(*candidate.previous)+1))) : adaptive;
 		}
 
-		void send(Packet packet, Speed at, int carrier, double start, double amplitude = 0.3, bool compact = false)
+		void send(Packet packet, Speed at, int carrier, double start, double amplitude = 0.3)
 		{
-			out.send(
-			{
-				packet,
-				at,
-				carrier,
-				start,
-				amplitude,
-				compact,
-				FecScheme::ldpc
-			});
+			out.send({packet, at, carrier, start, amplitude, FecScheme::ldpc});
 		}
 
 		void invite(double start)
@@ -99,19 +90,16 @@ namespace Brutus
 			const int width = Misc::widths[code];
 			const auto [low, high]=Misc::cqCenterLimits(width);
 			hz = std::clamp(choose ? choose(width) : hz, low, high);
+			double cqStart = start;
+			for (const auto &fragment : Misc::fragmentPackets(call))
+			{
+				send(fragment, speed, hz, cqStart, amp ? amp() : .3);
+				cqStart += frameSeconds(speed, fragment.zeroPayloadBits) + Misc::guard;
+			}
+			const auto cq = Misc::cqPacket(call, batch, code);
+			send(cq, speed, hz, cqStart, amp ? amp() : .3);
 
-			send(
-				{
-					MessageType::control,
-					Misc::cqPayload(call, batch, code)
-				},
-				speed,
-				hz,
-				start,
-				amp ? amp() : .3
-			);
-
-			later.emplace_back(start, Update
+			later.emplace_back(cqStart, Update
 			{
 				Activity::ownCq,
 				call,
@@ -124,9 +112,9 @@ namespace Brutus
 
 			callers.clear();
 			listening = true;
-			const double callStart = start+frameSeconds(speed)+Misc::guard;
-			lo = callStart + frameSeconds(speed) - .3;
-			hi = callStart + frameSeconds(speed) + .2 + Misc::slack;
+			const double callStart = cqStart + frameSeconds(speed, cq.zeroPayloadBits) + Misc::guard;
+			lo = callStart + frameSeconds(speed, maxZeroPayloadBits) - .3;
+			hi = callStart + 4 * frameSeconds(speed) + 3 * Misc::guard + .2 + Misc::slack;
 		}
 
 		void hear(const Frame &f)
@@ -139,10 +127,10 @@ namespace Brutus
 			const auto p = f.packet.payload;
 
 			if(f.kind() == FrameType::rogerReport &&
-				(p&1) &&
+				Misc::ackSignoff(p) &&
 				f.speed == speed &&
-				Misc::hash12(dxId()) == int((p>>5)&0xfff) &&
-				int((p>>1)&3) == ((batch+3)&3))
+				Misc::hash12(dxId()) == Misc::ackDx(p) &&
+				Misc::ackBatch(p) == ((batch+3)&3))
 			{
 				const auto callerId = Misc::ackCaller(p);
 				auto it = awaiting73.find(callerId);
@@ -415,27 +403,11 @@ namespace Brutus
 					const auto &c = entry.caller;
 					const bool retry = entry.sends > 1;
 					const auto at = reportSpeed(entry, loss);
-					std::uint64_t payload = Misc::reportPayload(c.id, dxId(), c.snr, batch);
-
-					if(retry)
-					{
-						payload |= 1;
-					}
-
-					send(
-						{
-							MessageType::report,
-							payload
-						},
-						at,
-						c.hz,
-						start+offset,
-						level,
-						!retry
-					);
-
-					longest = std::max(longest, frameSeconds(at, !retry));
-					finish(c, entry.sends, start+offset+frameSeconds(at, !retry), at);
+					const auto report = Misc::reportPacket(c.id, dxId(), c.snr, batch, retry);
+					send(report, at, c.hz, start+offset, level);
+					const double duration = frameSeconds(at, report.zeroPayloadBits);
+					longest = std::max(longest, duration);
+					finish(c, entry.sends, start+offset+duration, at);
 				}
 				offset += longest;
 			}

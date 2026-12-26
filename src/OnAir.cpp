@@ -127,7 +127,7 @@ namespace Brutus
 		bool ownEcho(const Frame &f) const
 		{
 			const double end = f.endSeconds;
-			const double start = end - frameSeconds(f.speed, f.compact);
+			const double start = end - frameSeconds(f.speed, f.packet.zeroPayloadBits);
 			const double tolerance = .05;
 	
 			return std::any_of(own.begin(), own.end(), [&](const Own &o)
@@ -143,7 +143,7 @@ namespace Brutus
 	
 			if (kind == FrameType::cq)
 			{
-				const auto name = decodeCallsign(p >> 7);
+				const auto name = f.callsign();
 				const auto id = std::uint16_t(Misc::stationId(name));
 	
 				if (id == selfId)

@@ -67,7 +67,7 @@ void Transmitter::prepare()
 
 	for (const auto &tx:burst_)
 	{
-		const auto wave = Brutus::modulate(tx.packet, tx.speed, tx.hz, 0, tx.amplitude, tx.fec, tx.compact);
+		const auto wave = Brutus::modulate(tx.packet, tx.speed, tx.hz, 0, tx.amplitude, tx.fec);
 		const int offset = int(std::lround((tx.start-origin)*Brutus::sampleRate));
 		for(int i=0; i<int(wave.size()) && offset+i<int(mixed.size()); ++i)
 		{
