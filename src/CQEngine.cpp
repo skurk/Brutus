@@ -270,7 +270,7 @@ namespace Brutus
 					c,
 					retry ? it->second.sends+1 : 1,
 					retry ? std::optional { it->second.speed }:std::nullopt
-				};
+				});
 
 				if(int(chosen.size()) >= std::min(capacity,Misc::maxCallers))
 				{
