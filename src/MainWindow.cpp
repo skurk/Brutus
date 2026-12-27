@@ -21,6 +21,7 @@
 #include <QPermissions>
 #endif
 #include <QPushButton>
+#include <QGroupBox>
 #include <QSettings>
 #include <QSpinBox>
 #include <QSplitter>
@@ -28,6 +29,7 @@
 #include <QTabWidget>
 #include <QTableWidget>
 #include <QTimer>
+#include <QHBoxLayout>
 #include <QVBoxLayout>
 
 #include <algorithm>
@@ -921,11 +923,12 @@ namespace Brutus
 		resize(1170, 750);
 		auto *tabs = new QTabWidget;
 		setCentralWidget(tabs);
+
 		auto *operation = new QWidget;
 		tabs->addTab(operation,"Operation");
 		setWindowTitle("Brutus");
 		resize(1280, 700);
-		setMinimumSize(1100, 650);
+		setMinimumSize(1280, 650);
 
 		if(settings_.contains("window/geometry"))
 		{
@@ -945,15 +948,13 @@ namespace Brutus
 
 		auto *controls = new QHBoxLayout;
 		callCq_->setMinimumSize(130, 62);
-		callCq_->setStyleSheet("QPushButton{background:#1c65e1;color:white;border:1px solid #1c65e1;font-weight:bold;padding:10px 18px;} QPushButton:disabled{background:#c0cfe6;border-color:#c0cfe6;}");
+		callCq_->setStyleSheet("QPushButton{border:1px solid #1c65e1;font-weight:bold;padding:10px 18px;} QPushButton:disabled{background:#c0cfe6;border-color:#c0cfe6;}");
 		controls->addWidget(callCq_);
+
 		auto *frequencyCard = new QWidget;
 		auto card = new QGridLayout(frequencyCard);
 
-		frequencyCard->setStyleSheet("QWidget{background:white;border:1px solid #d2dae2;}");
-		card->addWidget(new QLabel("Initial speed"), 0, 0);
-		card->addWidget(new QLabel("Band preset"), 0, 1);
-		card->addWidget(new QLabel("Dial frequency"), 0, 2);
+		frequencyCard->setStyleSheet("QWidget{border:1px solid #d2dae2;}");
 
 		for (auto speed:speeds)
 		{
@@ -963,6 +964,9 @@ namespace Brutus
 		}
 
 		profile_->setCurrentIndex(std::clamp(settings_.value("speed", 0).toInt(), 0, 3));
+
+		/* "Initial speed" and dropdown select */
+
 		preferred_->addItems(
 		{
 			"Weaker signals",
@@ -972,24 +976,60 @@ namespace Brutus
 		});
 		preferred_->setCurrentIndex(std::clamp(settings_.value("preferred", 1).toInt(), 0, 3));
 		preferred_->setMinimumWidth(175);
-		card->addWidget(preferred_, 1, 10);
+
+		auto prefLabel = new QLabel("Initial speed");
+		prefLabel->setStyleSheet("QWidget{border:0px;}");
+
+		auto *prefMode = new QVBoxLayout;
+		prefMode->addWidget(prefLabel);
+		prefMode->addWidget(preferred_);
+		card->addLayout(prefMode, 0 ,0);
+
+
+		/* "Band preset" and dropdown select */
+
 		preset_->addItems(
 		{
 			"20m - 14077 kHz",
 			"Custom"
 		});
 		preset_->setCurrentIndex(settings_.value("preset", 0).toInt());
-		card->addWidget(preset_, 1, 11);
+		preset_->setMinimumWidth(175);
+
+		auto lbBandPreset = new QLabel("Band preset");
+		lbBandPreset->setStyleSheet("QWidget{border:0px;}");
+
+		auto *bandPref = new QVBoxLayout;
+		bandPref->addWidget(lbBandPreset);
+		bandPref->addWidget(preset_);
+		card->addLayout(bandPref, 0, 1);
+
+
+		/* "Manual frequency" and input box */
+
 		dial_->setText(settings_.value("dialKhz", "14077.000").toString());
 		dial_->setMaximumWidth(110);
-		card->addWidget(dial_, 1, 12);
+
+
+		auto lblDialFreq = new QLabel("Dial frequency");
+		lblDialFreq->setStyleSheet("QWidget{border:0px;}");
+		auto *dialFreq = new QVBoxLayout;
+		dialFreq->addWidget(lblDialFreq);
+		dialFreq->addWidget(dial_);
+		card->addLayout(dialFreq, 0, 2);
+
+
+		/*  */
+
 		controls->addWidget(frequencyCard);
 		controls->addStretch();
 		sessionState_->setMinimumSize(190, 44);
 		sessionState_->setAlignment(Qt::AlignCenter);
 		controls->addWidget(sessionState_);
-		radioStart_->setMinimumHeight(44);
-		start_->setMinimumHeight(44);
+
+		radioStart_->setMinimumSize(190, 62);
+		start_->setMinimumSize(190, 62);
+
 		controls->addWidget(radioStart_);
 		controls->addWidget(start_);
 		op->addLayout(controls);
@@ -1030,7 +1070,7 @@ namespace Brutus
 
 		setupTable(cq_,
 		{
-			"Caller",
+			"Call",
 			"QRG",
 			"SNR",
 			"Speed",
@@ -1038,7 +1078,7 @@ namespace Brutus
 		});
 		setupTable(qso_,
 		{
-			"Station",
+			"Call",
 			"QRG",
 			"Status",
 			"Speed",
@@ -1091,10 +1131,13 @@ namespace Brutus
 				settings_.setValue("dialKhz", dial_->text());
 				if(radio_)
 				{
-					if(!sim_ && (transmitter_.busy() || rig_.busy()))
+					if((transmitter_.busy() || rig_.busy()))
 					{
-						status_->setText("Wait until transmission is idle before retuning.");
-						return;
+						if(!sim_)
+						{
+							status_->setText("Wait until transmission is idle before retuning.");
+							return;
+						}
 					}
 					rig_.request(quint16(port_->value()), hz, [this](qint64 actual, QString error)
 					{
@@ -1119,13 +1162,12 @@ namespace Brutus
 		auto *options = new QWidget;
 		tabs->addTab(options,"Settings");
 		auto *form = new QFormLayout(options);
-		callsign_->setText(settings_.value("callsign", "LB5SH").toString());
+		callsign_->setText(settings_.value("callsign", "N0CALL").toString());
 		callsign_->setMaxLength(19);
 		form->addRow("Callsign", callsign_);
 		locator_->setText(settings_.value("locator").toString());
-		locator_->setMaxLength(6);
-		form->addRow("Locator (4 or 6 characters)", locator_);
-		form->addRow("Startup speed", profile_);
+		locator_->setMaxLength(4);
+		form->addRow("Locator (e.g. JP53)", locator_);
 
 		connect(preferred_, &QComboBox::currentIndexChanged, this, [this](int index)
 		{
@@ -1136,28 +1178,75 @@ namespace Brutus
 			}
 		});
 
-		workDupes_->setChecked(settings_.value("workDupes", true).toBool());
-		form->addRow(workDupes_);
+		/* Group box for CQ Operation (in Settings tab) */
+
+		auto cqOperationGroup = new QGroupBox("Queue and behaviour");
+		auto cqOpFormLayout = new QFormLayout(cqOperationGroup);
+
+		cqOpFormLayout->addRow("Startup speed", profile_);
+
 		connect(workDupes_, &QCheckBox::toggled, this, [this](bool checked)
 		{
 			settings_.setValue("workDupes", checked);
 		});
-		simultaneous_->setChecked(settings_.value("v6Simultaneous", true).toBool());
-		form->addRow(simultaneous_);
 		connect(simultaneous_, &QCheckBox::toggled, this, [this](bool checked)
 		{
 			settings_.setValue("v6Simultaneous", checked);
 		});
 
-		spin(form, "Fake callers", callers_, 1, 100, 40);
-		spin(form, "Simulation speed (x)", pace_, 1, 20, 1);
-		spin(form, "QRM (%)", qrm_, 0, 100, 3);
-		spin(form, "QRN (%)", qrn_, 0, 100, 5);
-		spin(form, "QSB depth (dB)", qsb_, 0, 30, 8);
-		spin(form, "Caller spread (Hz)", band_, 500, 2600, 2400);
-		spin(form, "Queue size", queueSize_, 1, 27, settings_.value("queueSize", 10).toInt());
-		spin(form, "Max retries", retries_, 0, 10, 3);
-		spin(form, "CQ timeout (s)", invitationSeconds_, 30, 180, settings_.value("invitationSeconds", 30).toInt());
+		workDupes_->setChecked(settings_.value("workDupes", true).toBool());
+		simultaneous_->setChecked(settings_.value("v6Simultaneous", true).toBool());
+
+		auto checkboxRow1 = new QHBoxLayout;
+		checkboxRow1->addWidget(workDupes_);
+		checkboxRow1->addWidget(simultaneous_);
+		checkboxRow1->addStretch();
+		cqOpFormLayout->addRow(checkboxRow1);
+
+		/* Queue size and max retries */
+
+		queueSize_->setRange(1,32);
+		queueSize_->setValue(settings_.value("queueSize", 10).toInt());
+
+		retries_->setRange(1, 10);
+		retries_->setValue(3);
+
+		auto checkboxRow = new QHBoxLayout;
+		checkboxRow->addWidget(new QLabel("Queue batch size"));
+		checkboxRow->addWidget(queueSize_);
+		checkboxRow->addWidget(new QLabel("Max retries per caller"));
+		checkboxRow->addWidget(retries_);
+		checkboxRow->addStretch();
+		cqOpFormLayout->addRow(checkboxRow);
+
+		form->addRow(cqOperationGroup);
+
+
+		/* Group box for Simulator settinggs (in Settings tab) */
+
+		auto subGB = new QGroupBox("Simulator settings");
+
+		auto subGBlo = new QFormLayout(subGB);
+
+		spin(subGBlo, "Fake callers", callers_, 1, 100, 40);
+		spin(subGBlo, "Caller spread (Hz)", band_, 500, 2600, 2400);
+		spin(subGBlo, "Simulation speed (x)", pace_, 1, 20, 1);
+		spin(subGBlo, "QRM (%)", qrm_, 0, 100, 3);
+		spin(subGBlo, "QRN (%)", qrn_, 0, 100, 5);
+		spin(subGBlo, "QSB depth (dB)", qsb_, 0, 30, 8);
+
+		form->addRow(subGB);
+
+
+//		spin(form, "Fake callers", callers_, 1, 100, 40);
+//		spin(form, "Simulation speed (x)", pace_, 1, 20, 1);
+//		spin(form, "QRM (%)", qrm_, 0, 100, 3);
+//		spin(form, "QRN (%)", qrn_, 0, 100, 5);
+//		spin(form, "QSB depth (dB)", qsb_, 0, 30, 8);
+//		spin(form, "Caller spread (Hz)", band_, 500, 2600, 2400);
+//		spin(form, "Queue size", queueSize_, 1, 27, settings_.value("queueSize", 10).toInt());
+//		spin(form, "Max retries", retries_, 0, 10, 3);
+//		spin(form, "CQ timeout (s)", invitationSeconds_, 30, 180, settings_.value("invitationSeconds", 30).toInt());
 
 		auto *audio = new QWidget;
 		tabs->addTab(audio, "Audio");
@@ -1193,8 +1282,10 @@ namespace Brutus
 		}
 
 		af->addRow("Receiver input", inputDevice_);
+
 		auto *rigTab = new QWidget;
 		tabs->addTab(rigTab,"Rig");
+
 		auto *rf = new QFormLayout(rigTab);
 		spin(rf, "Local rigctld port", port_, 1, 65535, settings_.value("rigPort", 4532).toInt());
 
@@ -1205,6 +1296,7 @@ namespace Brutus
 
 		auto *read = new QPushButton("Read frequency");
 		auto *tune = new QPushButton("Tune and verify");
+
 		rf->addRow(read, tune);
 		auto *retryPtt = new QPushButton("Retry failed PTT OFF");
 		rf->addRow(retryPtt);
@@ -1221,6 +1313,7 @@ namespace Brutus
 		auto *rigStatus = new QLabel("Start Hamlib rigctld separately on this computer.");
 		rigStatus->setWordWrap(true);
 		rf->addRow(rigStatus);
+
 		const auto request = [this, read, tune, rigStatus](bool tuneRequested)
 		{
 			if (daemon_.starting())
@@ -1288,12 +1381,15 @@ namespace Brutus
 
 		auto *program = new QLineEdit(settings_.value("daemon/program", "rigctld").toString());
 		rf->addRow("rigctld executable", program);
+
 		auto *model = new QSpinBox;
 		spin(rf, "Hamlib model ID", model, 1, 999999, settings_.value("daemon/model", 1).toInt());
 		model->setToolTip("Use rigctl -l to find your radio's model ID. ID 1 is Hamlib Dummy.");
+
 		auto *serial = new QLineEdit(settings_.value("daemon/device").toString());
-		serial->setPlaceholderText("Rig default (or enter COM3 / a serial device path)");
+		serial->setPlaceholderText("Rig default (or specify erial port)");
 		rf->addRow("Radio serial device", serial);
+
 		auto *baud = new QComboBox;
 		baud->addItems(
 		{

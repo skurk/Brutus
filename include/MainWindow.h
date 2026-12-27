@@ -92,7 +92,7 @@ namespace Brutus
 
 			QCheckBox *listen_ = new QCheckBox("Enable audio monitor"); 
 			QCheckBox *workDupes_ = new QCheckBox("Work dupes");
-			QCheckBox *simultaneous_ = new QCheckBox("Multi-transmit (reports within 500 Hz)");
+			QCheckBox *simultaneous_ = new QCheckBox("Multi-transmit (within 500 Hz)");
 
 			QPushButton *callCq_ = new QPushButton("Call CQ");
 			QPushButton *start_ = new QPushButton("Start simulator");
