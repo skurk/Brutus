@@ -355,8 +355,16 @@ namespace Brutus
 			smoothed[p] = sum / double(count);
 		}
 		auto packet = decodeSymbols(signal, smoothed, reference, noise, zeroPayloadBits);
-		if (!packet) packet = decodeSymbols(signal, channel, reference, noise, zeroPayloadBits);
-		if (!packet) return std::nullopt;
+
+		if (!packet)
+		{
+			packet = decodeSymbols(signal, channel, reference, noise, zeroPayloadBits);
+		}
+
+		if (!packet)
+		{
+			return std::nullopt;
+		}
 
 		const int decodedEnd = start + frameSymbolCount * rxSps;
 		const double baud = double(sampleRate) / sps_;
@@ -367,7 +375,10 @@ namespace Brutus
 			speed_,
 			int(std::nearbyint(peak.hz + phaseStep * baud / (2 * pi))),
 			int(std::clamp(std::nearbyint(10 * std::log10(ratio * baud / 2500)), -63.0, 63.0)),
-			double(origin + Clock(decodedEnd) * decimation) / sampleRate, zeroPayloadBits
+			double(origin + Clock(decodedEnd) * decimation) / sampleRate,
+			zeroPayloadBits,
+			""
+
 		};
 		const auto kind = frame.kind();
 

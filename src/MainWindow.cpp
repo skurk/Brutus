@@ -479,6 +479,7 @@ namespace Brutus
 
 		if (role_->currentIndex() == 1)
 		{
+			std::unordered_set<std::uint16_t> live;
 			for (const auto &i:s.invitations)
 			{
 				const auto call = Misc::text(i.name);
@@ -533,6 +534,20 @@ namespace Brutus
 					cq_->item(row, col)->setBackground(queued?QColor(255, 166, 43):QBrush());
 				}
 				invitationIds_[call] = i.id;
+				live.insert(i.id);
+			}
+
+			for (int row = cq_->rowCount() - 1; row >= 0; --row)
+			{
+				if (!cq_->item(row, 0))
+				{
+					continue;
+				}
+				const auto id = std::uint16_t(cq_->item(row, 0)->data(Qt::UserRole).toUInt());
+				if (!live.contains(id) && !queuedCalls_.contains(cq_->item(row, 0)->text()))
+				{
+					cq_->removeRow(row);
+				}
 			}
 		}
 
@@ -829,6 +844,17 @@ namespace Brutus
 					step.frames.push_back(f);
 				});
 
+				if(radio_)
+				{
+					std::vector<std::uint16_t> queued(selected_.begin(), selected_.end());
+					selected_.clear();
+					OnAirStep onAir = radio_->advance(current_, step.frames, queued);
+					onAir.display.pcm = step.pcm;
+					onAir.display.elapsed = current_;
+					transmitter_.append(std::move(onAir.transmissions));
+					step = std::move(onAir.display);
+				}
+
 				if(listen_->isChecked())
 				{
 					if(monitorRunning_)
@@ -862,6 +888,9 @@ namespace Brutus
 				}
 				showStep(step);
 			}
+
+			transmitter_.service(current_);
+
 		}
 
 		if(sim_ || live_)
