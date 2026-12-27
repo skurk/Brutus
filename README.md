@@ -14,6 +14,7 @@ It was originally intended for DXpeditions, but works just as well as an alterna
 - S&P callers can queue and work CQs sequentally
 - Embedded simulator included, with generated RF noise (QRM, QSB, QRN, etc) plus fake callers
 - Uses a custom tailored, highly efficient protocol over BPSK. Designed for short and efficient contacts
+- Written in C++ with Qt, runs on any supported platform
 
 ## AI Transparency
 Artificial intelligence was used to assist the implementation of the modulation source, as well as transforming the protocol to code.
