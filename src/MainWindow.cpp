@@ -27,6 +27,8 @@
 #include <QSplitter>
 #include <QStandardPaths>
 #include <QTabWidget>
+#include <QTabBar>
+#include <QPainter>
 #include <QTableWidget>
 #include <QTimer>
 #include <QHBoxLayout>
@@ -51,6 +53,9 @@
 #include "SimulationStatus.h"
 #include "OnAir.h"
 #include "ADIF.h"
+#include <QFileDialog>
+#include <QMenu>
+#include <set>
 #include "AudioInput.h"
 #include "RigControl.h"
 #include "RigDaemon.h"
@@ -64,6 +69,63 @@
 
 namespace Brutus
 {
+	namespace
+	{
+		// Owner-drawn tabs: 112x30, white when selected with a blue top accent, grey otherwise.
+		class BrutusTabBar : public QTabBar
+		{
+			public:
+				QSize tabSizeHint(int) const override
+				{
+					return {112, 30};
+				}
+
+			protected:
+				void paintEvent(QPaintEvent *) override
+				{
+					QPainter painter(this);
+					for (int i = 0; i < count(); ++i)
+					{
+						const bool selected = i == currentIndex();
+						const QRect rect = tabRect(i);
+						painter.fillRect(rect, selected ? QColor(255, 255, 255) : QColor(222, 228, 235));
+						painter.setPen(QPen(QColor(150, 160, 172), 1));
+						painter.drawRect(rect.adjusted(0, 0, -1, -1));
+						if (selected)
+						{
+							painter.fillRect(QRect(rect.left(), rect.top(), rect.width(), 3), QColor(0, 120, 212));
+						}
+						painter.setPen(selected ? QColor(0, 0, 0) : QColor(70, 78, 90));
+						painter.drawText(rect, Qt::AlignCenter, tabText(i));
+					}
+				}
+		};
+
+		class BrutusTabs : public QTabWidget
+		{
+			public:
+				BrutusTabs()
+				{
+					setTabBar(new BrutusTabBar);
+				}
+		};
+
+		// Same rules as the .NET station: empty, or four or six characters with a valid square (and subsquare).
+		bool validLocator(const QString &grid)
+		{
+			if (grid.isEmpty())
+			{
+				return true;
+			}
+			if (grid.size() != 4 && grid.size() != 6)
+			{
+				return false;
+			}
+			const bool square = grid[0] >= 'A' && grid[0] <= 'R' && grid[1] >= 'A' && grid[1] <= 'R' && grid[2].isDigit() && grid[3].isDigit();
+			return square && (grid.size() == 4 || (grid[4] >= 'A' && grid[4] <= 'X' && grid[5] >= 'A' && grid[5] <= 'X'));
+		}
+	}
+
 	void MainWindow::setupTable(QTableWidget* table,QStringList labels)
 	{
 		table->setColumnCount(int(labels.size()));
@@ -71,6 +133,7 @@ namespace Brutus
 		table->setSelectionBehavior(QAbstractItemView::SelectRows);
 		table->setEditTriggers(QAbstractItemView::NoEditTriggers);
 		table->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
+		table->verticalHeader()->setVisible(false);
 	}
 
 	void MainWindow::spin(QFormLayout* layout, const QString &name, QSpinBox *box, int lo, int hi, int value)
@@ -123,8 +186,21 @@ namespace Brutus
 			return {};
 		}
 
+		const auto grid = locator_->text().trimmed().toUpper();
+		if (useLocators_->isChecked() && grid.isEmpty())
+		{
+			status_->setText("Enter your Maidenhead locator to use locators in the exchange.");
+			return {};
+		}
+		if (!validLocator(grid))
+		{
+			status_->setText("Enter a Maidenhead locator with 4 or 6 characters (for example JO59 or JO59ab), or leave it empty.");
+			return {};
+		}
 		settings_.setValue("callsign",call);
-		settings_.setValue("locator",locator_->text().trimmed().toUpper());
+		settings_.setValue("locator",grid);
+		settings_.setValue("useLocators",useLocators_->isChecked());
+		settings_.setValue("simulatedNoise",simulatedNoise_->isChecked());
 		settings_.setValue("speed",profile_->currentIndex());
 		settings_.setValue("invitationSeconds",invitationSeconds_->value());
 
@@ -143,16 +219,24 @@ namespace Brutus
 			simultaneous_->isChecked(),
 			workDupes_->isChecked(),
 			callerPreference(),
-			invitationSeconds_->value()
+			invitationSeconds_->value(),
+			useLocators_->isChecked(),
+			grid.toStdString(),
+			simulatedNoise_->isChecked()
 		};
 	}
 
+
+	QString MainWindow::logPath()
+	{
+		return QDir(QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation)).filePath("brutus-demo.adi");
+	}
 
 	bool MainWindow::flushLog()
 	{
 		while (!logPending_.empty())
 		{
-			const auto path = QDir(QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation)).filePath("brutus-demo.adi");
+			const auto path = logPath();
 			logError_ = appendADIF(path,logPending_.front());
 
 			if (!logError_.isEmpty())
@@ -160,10 +244,190 @@ namespace Brutus
 				status_->setText(QString("ADIF write failed (%1). Restart to retry: %2").arg(path,logError_));
 				return false;
 			}
+			appendLogRow(logPending_.front());
 			logPending_.pop_front();
 		}
 		return true;
 	}
+
+	void MainWindow::appendLogRow(const ADIFContact &contact)
+	{
+		logContacts_.push_back(contact);
+		const auto report = [](std::optional<int> db) -> QString
+		{
+			if (!db)
+			{
+				return {};
+			}
+			if (*db == 0)
+			{
+				return QStringLiteral("00");
+			}
+			return QString("%1%2").arg(*db > 0 ? QChar('+') : QChar('-')).arg(qAbs(*db), 2, 10, QChar('0'));
+		};
+
+		const QStringList values
+		{
+			contact.started.toUTC().toString("yyyy-MM-dd HH:mm:ss"),
+			contact.station,
+			QString::number(contact.dialHz / 1e6, 'f', 6),
+			report(contact.sent),
+			report(contact.received),
+			contact.ownCall,
+			contact.simulated ? "Brutus BPSK (simulated)" : "Brutus BPSK"
+		};
+
+		log_->insertRow(0);
+		for (int c = 0; c < values.size(); ++c)
+		{
+			log_->setItem(0, c, new QTableWidgetItem(values[c]));
+		}
+
+		if (tabs_ && tabs_->currentWidget() == logPage_)
+		{
+			status_->setText(QString("QSOs in log: %1").arg(log_->rowCount()));
+		}
+	}
+
+	void MainWindow::loadLogRows()
+	{
+		for (const auto &contact : readADIF(logPath()))
+		{
+			appendLogRow(contact);
+		}
+	}
+
+	void MainWindow::reloadLog()
+	{
+		logContacts_.clear();
+		log_->setRowCount(0);
+		loadLogRows();
+	}
+
+	// Rows are newest first, so row r maps to the contact at the same position counted from the end.
+	std::set<int> MainWindow::selectedLogIndexes() const
+	{
+		std::set<int> indexes;
+		for (const auto &index : log_->selectionModel()->selectedRows())
+		{
+			indexes.insert(int(logContacts_.size()) - 1 - index.row());
+		}
+		return indexes;
+	}
+
+	void MainWindow::exportAllLog()
+	{
+		const auto path = QFileDialog::getSaveFileName(this, "Export all QSOs", "brutus-log.adi", "ADIF log (*.adi);;All files (*)");
+		if (path.isEmpty())
+		{
+			return;
+		}
+		const auto error = copyADIF(logPath(), path);
+		status_->setText(error.isEmpty()
+			? QString("Exported %1 QSO(s) to %2.").arg(int(logContacts_.size())).arg(path)
+			: QString("Export failed. %1").arg(error));
+	}
+
+	void MainWindow::exportSelectedLog()
+	{
+		const auto indexes = selectedLogIndexes();
+		if (indexes.empty())
+		{
+			return;
+		}
+		std::vector<ADIFContact> selected;
+		for (const int index : indexes)
+		{
+			selected.push_back(logContacts_[index]);
+		}
+		const auto path = QFileDialog::getSaveFileName(this, "Export selected QSOs", "brutus-log.adi", "ADIF log (*.adi);;All files (*)");
+		if (path.isEmpty())
+		{
+			return;
+		}
+		const auto error = writeADIFContacts(path, selected);
+		status_->setText(error.isEmpty()
+			? QString("Exported %1 QSO(s) to %2.").arg(int(selected.size())).arg(path)
+			: QString("Export failed. %1").arg(error));
+	}
+
+	void MainWindow::clearLog()
+	{
+		if (QMessageBox::question(this, "Clear log", "Are you sure you want to remove all log entries?",
+			QMessageBox::Yes | QMessageBox::No, QMessageBox::No) != QMessageBox::Yes)
+		{
+			return;
+		}
+		const auto error = clearADIF(logPath());
+		if (!error.isEmpty())
+		{
+			status_->setText(QString("Clear failed. %1").arg(error));
+			return;
+		}
+		reloadLog();
+		status_->setText("Log cleared.");
+	}
+
+	void MainWindow::deleteSelectedQsos()
+	{
+		const auto indexes = selectedLogIndexes();
+		if (indexes.empty())
+		{
+			return;
+		}
+		const auto error = removeADIF(logPath(), indexes);
+		if (!error.isEmpty())
+		{
+			status_->setText(QString("Delete failed. %1").arg(error));
+			return;
+		}
+		reloadLog();
+		status_->setText(QString("Deleted %1 QSO(s).").arg(int(indexes.size())));
+	}
+
+	void MainWindow::showLogMenu(const QPoint &pos)
+	{
+		const auto index = log_->indexAt(pos);
+		if (!index.isValid())
+		{
+			return;
+		}
+		if (!log_->selectionModel()->isRowSelected(index.row(), QModelIndex()))
+		{
+			log_->selectRow(index.row());
+		}
+		const bool several = log_->selectionModel()->selectedRows().size() > 1;
+		QMenu menu(this);
+		QAction *remove = menu.addAction(several ? "Delete QSOs" : "Delete QSO");
+		if (menu.exec(log_->viewport()->mapToGlobal(pos)) == remove)
+		{
+			deleteSelectedQsos();
+		}
+	}
+
+	void MainWindow::refitLogColumns()
+	{
+		static constexpr std::array<int, 7> shares{150, 110, 90, 60, 60, 110, 130};
+		const int total = std::accumulate(shares.begin(), shares.end(), 0);
+		const int available = std::max(1, log_->viewport()->width());
+		int used = 0;
+		for (int c = 0; c < int(shares.size()); ++c)
+		{
+			const int width = c + 1 < int(shares.size()) ? available * shares[c] / total : available - used;
+			log_->setColumnWidth(c, width);
+			used += width;
+		}
+	}
+
+	bool MainWindow::eventFilter(QObject *watched, QEvent *event)
+	{
+		if (watched == log_->viewport() && event->type() == QEvent::Resize)
+		{
+			refitLogColumns();
+		}
+		return QMainWindow::eventFilter(watched, event);
+	}
+
 
 	bool MainWindow::sessionActive()
 	{
@@ -191,6 +455,8 @@ namespace Brutus
 		dial_->setEnabled(active && !transmitter_.busy());
 		workDupes_->setEnabled(!active);
 		simultaneous_->setEnabled(!active);
+		useLocators_->setEnabled(!active);
+		simulatedNoise_->setEnabled(!active);
 		queueSize_->setEnabled(!active);
 		retries_->setEnabled(!active);
 		invitationSeconds_->setEnabled(!active);
@@ -470,6 +736,9 @@ namespace Brutus
 
 	void MainWindow::showStep(const SimulationStatus &s)
 	{
+		cq_->setUpdatesEnabled(false);
+		qso_->setUpdatesEnabled(false);
+		events_->setUpdatesEnabled(false);
 		const auto confirmed = std::max(0, s.confirmed-static_cast<int>(pendingCompletion_.size()));
 		metrics_->setText(QString("QSOs: %1, Lost: %2; Estimated rate: %3 QSO/h")
 			.arg(confirmed)
@@ -504,6 +773,7 @@ namespace Brutus
 				const QStringList values
 				{
 					call,
+					Misc::text(i.locator),
 					QString::number(i.hz),
 					QString::number(i.snr),
 					Misc::text(speedName(i.speed)),
@@ -581,6 +851,7 @@ namespace Brutus
 				const QStringList values
 				{
 					Misc::text(u.station),
+					Misc::text(u.locator),
 					QString::number(u.hz),
 					"",
 					Misc::text(speedName(speed)),
@@ -631,22 +902,26 @@ namespace Brutus
 			}
 
 			qso_->item(row, 0)->setText(name);
-			qso_->item(row, 1)->setText(QString::number(u.hz));
-			qso_->item(row, 2)->setText(Misc::text(activities[static_cast<int>(u.activity)]));
+			if (!u.locator.empty())
+			{
+				qso_->item(row, 1)->setText(Misc::text(u.locator));
+			}
+			qso_->item(row, 2)->setText(QString::number(u.hz));
+			qso_->item(row, 3)->setText(Misc::text(activities[static_cast<int>(u.activity)]));
 
 			if (u.speed)
 			{
-				qso_->item(row, 3)->setText(Misc::text(speedName(*u.speed)));
+				qso_->item(row, 4)->setText(Misc::text(speedName(*u.speed)));
 			}
 
 			if (u.sent)
 			{
-				qso_->item(row, 4)->setText(QString::number(*u.sent));
+				qso_->item(row, 5)->setText(QString::number(*u.sent));
 			}
 
 			if (u.received)
 			{
-				qso_->item(row, 5)->setText(QString::number(*u.received));
+				qso_->item(row, 6)->setText(QString::number(*u.received));
 			}
 
 			if (u.activity == Activity::localQueued || u.activity == Activity::queued)
@@ -676,7 +951,7 @@ namespace Brutus
 
 			if (const auto it = contacts_.find(name); it!=contacts_.end())
 			{
-				qso_->item(row, 6)->setText(formatDuration(it->second.msecsTo(at)));
+				qso_->item(row, 7)->setText(formatDuration(it->second.msecsTo(at)));
 			}
 
 			if (u.activity == Activity::localQueued &&
@@ -728,6 +1003,10 @@ namespace Brutus
 				});
 			}
 		}
+
+		cq_->setUpdatesEnabled(true);
+		qso_->setUpdatesEnabled(true);
+		events_->setUpdatesEnabled(true);
 
 		if (!flushLog())
 		{
@@ -846,6 +1125,7 @@ namespace Brutus
 
 				if(radio_)
 				{
+					radio_->observe(audio);
 					std::vector<std::uint16_t> queued(selected_.begin(), selected_.end());
 					selected_.clear();
 					OnAirStep onAir = radio_->advance(current_, step.frames, queued);
@@ -950,7 +1230,8 @@ namespace Brutus
 	{
 		setWindowTitle("Brutus");
 		resize(1170, 750);
-		auto *tabs = new QTabWidget;
+		auto *tabs = new BrutusTabs;
+		tabs_ = tabs;
 		setCentralWidget(tabs);
 
 		auto *operation = new QWidget;
@@ -1100,6 +1381,7 @@ namespace Brutus
 		setupTable(cq_,
 		{
 			"Call",
+			"Locator",
 			"QRG",
 			"SNR",
 			"Speed",
@@ -1108,6 +1390,7 @@ namespace Brutus
 		setupTable(qso_,
 		{
 			"Call",
+			"Locator",
 			"QRG",
 			"Status",
 			"Speed",
@@ -1126,12 +1409,51 @@ namespace Brutus
 
 		qso_->horizontalHeader()->setStretchLastSection(true);
 		cq_->horizontalHeader()->setStretchLastSection(true);
+
+		log_->setColumnCount(7);
+		log_->setHorizontalHeaderLabels({"Started (UTC)", "Call", "MHz", "Sent", "Rcvd", "Operator", "Protocol"});
+		log_->setSelectionBehavior(QAbstractItemView::SelectRows);
+		log_->setEditTriggers(QAbstractItemView::NoEditTriggers);
+		log_->horizontalHeader()->setSectionResizeMode(QHeaderView::Interactive);
+		log_->viewport()->installEventFilter(this);
+		logPage_ = new QWidget;
+		auto *logLayout = new QVBoxLayout(logPage_);
+		logLayout->setContentsMargins(8, 8, 8, 8);
+		auto *logButtons = new QHBoxLayout;
+		auto *exportAll = new QPushButton("Export all");
+		auto *clearButton = new QPushButton("Clear log");
+		exportSelected_->setEnabled(false);
+		logButtons->addWidget(exportAll);
+		logButtons->addWidget(exportSelected_);
+		logButtons->addWidget(clearButton);
+		logButtons->addStretch();
+		connect(exportAll, &QPushButton::clicked, this, &MainWindow::exportAllLog);
+		connect(exportSelected_, &QPushButton::clicked, this, &MainWindow::exportSelectedLog);
+		connect(clearButton, &QPushButton::clicked, this, &MainWindow::clearLog);
+		connect(log_, &QTableWidget::itemSelectionChanged, this, [this]
+		{
+			exportSelected_->setEnabled(!log_->selectedItems().isEmpty());
+		});
+		log_->setSelectionMode(QAbstractItemView::ExtendedSelection);
+		log_->setContextMenuPolicy(Qt::CustomContextMenu);
+		connect(log_, &QWidget::customContextMenuRequested, this, &MainWindow::showLogMenu);
+		logLayout->addLayout(logButtons);
+		logLayout->addWidget(log_);
+		loadLogRows();
+		refitLogColumns();
+		connect(tabs_, &QTabWidget::currentChanged, this, [this]
+		{
+			if (tabs_->currentWidget() == logPage_)
+			{
+				status_->setText(QString("QSOs in log: %1").arg(log_->rowCount()));
+			}
+		});
 		auto *statusBar = new QHBoxLayout;
 		statusBar->addWidget(metrics_, 1);
 		statusBar->addWidget(elapsed_);
 		elapsed_->hide();
 		op->addLayout(statusBar);
-		status_->setFrameStyle(QFrame::StyledPanel|QFrame::Plain);
+		status_->setFrameStyle(QFrame::StyledPanel);
 		status_->setContentsMargins(4, 3, 4, 3);
 		op->addWidget(status_);
 		op->addWidget(listen_);
@@ -1195,8 +1517,8 @@ namespace Brutus
 		callsign_->setMaxLength(19);
 		form->addRow("Callsign", callsign_);
 		locator_->setText(settings_.value("locator").toString());
-		locator_->setMaxLength(4);
-		form->addRow("Locator (e.g. JP53)", locator_);
+		locator_->setMaxLength(6);
+		form->addRow("Locator (4 or 6 characters, e.g. JO59)", locator_);
 
 		connect(preferred_, &QComboBox::currentIndexChanged, this, [this](int index)
 		{
@@ -1222,13 +1544,29 @@ namespace Brutus
 		{
 			settings_.setValue("v6Simultaneous", checked);
 		});
+		connect(useLocators_, &QCheckBox::toggled, this, [this](bool checked)
+		{
+			settings_.setValue("useLocators", checked);
+			cq_->setColumnHidden(1, !checked);
+			qso_->setColumnHidden(1, !checked);
+		});
+		connect(simulatedNoise_, &QCheckBox::toggled, this, [this](bool checked)
+		{
+			settings_.setValue("simulatedNoise", checked);
+		});
 
 		workDupes_->setChecked(settings_.value("workDupes", true).toBool());
 		simultaneous_->setChecked(settings_.value("v6Simultaneous", true).toBool());
+		useLocators_->setChecked(settings_.value("useLocators", false).toBool());
+		cq_->setColumnHidden(1, !useLocators_->isChecked());
+		qso_->setColumnHidden(1, !useLocators_->isChecked());
+		simulatedNoise_->setChecked(settings_.value("simulatedNoise", true).toBool());
 
 		auto checkboxRow1 = new QHBoxLayout;
 		checkboxRow1->addWidget(workDupes_);
 		checkboxRow1->addWidget(simultaneous_);
+		checkboxRow1->addWidget(useLocators_);
+		checkboxRow1->addWidget(simulatedNoise_);
 		checkboxRow1->addStretch();
 		cqOpFormLayout->addRow(checkboxRow1);
 
@@ -1263,6 +1601,7 @@ namespace Brutus
 		spin(subGBlo, "QRM (%)", qrm_, 0, 100, 3);
 		spin(subGBlo, "QRN (%)", qrn_, 0, 100, 5);
 		spin(subGBlo, "QSB depth (dB)", qsb_, 0, 30, 8);
+				spin(subGBlo, "CQ timeout (s)", invitationSeconds_, 30, 180, settings_.value("invitationSeconds", 30).toInt());
 
 		form->addRow(subGB);
 
@@ -1275,7 +1614,6 @@ namespace Brutus
 //		spin(form, "Caller spread (Hz)", band_, 500, 2600, 2400);
 //		spin(form, "Queue size", queueSize_, 1, 27, settings_.value("queueSize", 10).toInt());
 //		spin(form, "Max retries", retries_, 0, 10, 3);
-//		spin(form, "CQ timeout (s)", invitationSeconds_, 30, 180, settings_.value("invitationSeconds", 30).toInt());
 
 		auto *audio = new QWidget;
 		tabs->addTab(audio, "Audio");
@@ -1314,6 +1652,9 @@ namespace Brutus
 
 		auto *rigTab = new QWidget;
 		tabs->addTab(rigTab,"Rig");
+		tabs->addTab(logPage_,"Log");
+		tabs->tabBar()->moveTab(3, 1);
+		tabs->tabBar()->moveTab(3, 2);
 
 		auto *rf = new QFormLayout(rigTab);
 		spin(rf, "Local rigctld port", port_, 1, 65535, settings_.value("rigPort", 4532).toInt());
@@ -1610,6 +1951,7 @@ namespace Brutus
 			const int next = role_->currentIndex() == 0 ? 1 : 0;
 			stop();
 			role_->setCurrentIndex(next);
+
 			if(wasLive)
 			{
 				beginInput(true, true);
@@ -1717,8 +2059,8 @@ namespace Brutus
 			const auto tx = Misc::callPacket(call, -8, 2, 1);
 
 			if (!roundTrips(cq) || !roundTrips(tx) ||
-				modulate(cq, Speed::fast, 1500, 0, .3, FecScheme::ldpc).size() != std::size_t(frameSamples(Speed::fast, cq.zeroPayloadBits)) ||
-				modulate(tx, Speed::fast, 1500, 0, .3, FecScheme::ldpc).size() != std::size_t(frameSamples(Speed::fast, tx.zeroPayloadBits)))
+				modulate(cq, Speed::fast, 1500, 0, .3).size() != std::size_t(frameSamples(Speed::fast, cq.zeroPayloadBits)) ||
+				modulate(tx, Speed::fast, 1500, 0, .3).size() != std::size_t(frameSamples(Speed::fast, tx.zeroPayloadBits)))
 			{
 				return false;
 			}
@@ -1731,7 +2073,8 @@ namespace Brutus
 				0,
 				1.0,
 				cq.zeroPayloadBits,
-				""
+				"",
+				std::nullopt
 			};
 
 			Frame callFrame
@@ -1742,7 +2085,8 @@ namespace Brutus
 				0,
 				1.0,
 				tx.zeroPayloadBits,
-				""
+				"",
+				std::nullopt
 			};
 
 			if (cqFrame.kind() != FrameType::cq ||
@@ -1777,7 +2121,8 @@ namespace Brutus
 						0,
 						1.0,
 						part.zeroPayloadBits,
-						""
+						"",
+						std::nullopt
 					};
 
 					if (fragment.kind() != FrameType::fragment || !roundTrips(part))
@@ -1787,6 +2132,26 @@ namespace Brutus
 				}
 			}
 		}
+
+		const auto grid = Misc::encodeLocator("AA00");
+
+		if (!grid || Misc::decodeLocator(*grid) != "AA00")
+		{
+			return false;
+		}
+		for (const auto &plain : {
+			Misc::cqPacket("K1A", 2, 1),
+			Misc::callPacket("K1A", -8, 2, 1)
+		})
+		{
+			const auto wire = Misc::withLocator(plain, *grid);
+			const auto [logical, located] = Misc::splitLocator(wire);
+			if (!roundTrips(wire) || logical != plain || located != grid)
+			{
+				return false;
+			}
+		}
+
 		for (int z=0; z <= maxZeroPayloadBits; ++z)
 		{
 			if (frameSamples(Speed::fast, z) != (30 + transmittedBits(z)) * symbolSamples(Speed::fast))

@@ -10,8 +10,9 @@ namespace Brutus
     		~SearchAndPounceEngine();
     		SearchAndPounceEngine(const SearchAndPounceEngine&) = delete;
     		SearchAndPounceEngine &operator = (const SearchAndPounceEngine &) = delete;
-    		void options(int retries, CallFrequency chooseHz = {}, std::function<double()> amplitude = {}, bool simulateMissedReport = false);
-    		void prime(int hz, Speed speed, int batch);
+            void options(int retries, CallFrequency chooseHz = {}, std::function<double()> amplitude = {}, bool simulateMissedReport = false);
+            void setLocator(std::optional<int> locator);
+            void prime(int hz, Speed speed, int batch);
     		void hear(const Frame &frame);
     		void step(double now);
     		[[nodiscard]] bool finished() const;

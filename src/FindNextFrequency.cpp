@@ -8,10 +8,15 @@
 #include "Exchange.h"
 #include "FindNextFrequency.h"
 #include "Misc.h"
+#include "Speed.h"
 
 namespace Brutus
 {
-	int FindNextFrequency::CQ(const BandEnergy &band, std::mt19937 &rng, int &previous, int width, Speed speed)
+	int FindNextFrequency::CQ(const BandEnergy &band,
+				std::mt19937 &rng,
+				int &previous,
+				int width,
+				Speed speed)
 	{
 		const auto [lo,hi] = Misc::cqCenterLimits(width);
 		const int half = 50*(1+int(((1+rollOff)*sampleRate/symbolSamples(speed))/100));
@@ -34,7 +39,12 @@ namespace Brutus
 		return previous = candidates[rng()%std::min(candidates.size(), std::size_t(5))].second;
 	}
 	
-	int FindNextFrequency::SP(const BandEnergy &band, std::mt19937 &rng, int low, int high, Speed speed, std::span<const int> busy)
+	int FindNextFrequency::SP(const BandEnergy &band,
+				std::mt19937 &rng,
+				int low,
+				int high,
+				Speed speed,
+				std::span<const int> busy)
 	{
 		const int half = (int(std::ceil((1+rollOff)*sampleRate/symbolSamples(speed)))+1)/2;
 		const int spacing = Misc::callSpacing(speed);

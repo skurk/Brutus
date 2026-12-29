@@ -10,7 +10,8 @@
 #include "SearchAndPounceEngine.h"
 #include "Misc.h"
 
-namespace Brutus {
+namespace Brutus
+{
 	struct SearchAndPounceEngine::State
 	{
 		enum class Phase
@@ -41,6 +42,8 @@ namespace Brutus {
 		std::mt19937 rng;
 		CallFrequency choose;
 		std::function<double()> amp;
+		std::optional<int> locator;
+		std::optional<int> dxLocator;
 
 		State(std::string c,
 				std::string d,
@@ -60,6 +63,11 @@ namespace Brutus {
 		double replyAt(double end)
 		{
 			return end+Misc::guard+std::uniform_real_distribution<>(0, .2)(rng);
+		}
+
+		static std::string locatorText(std::optional<int> value)
+		{
+			return value ? Misc::decodeLocator(*value) : std::string{};
 		}
 
 		void callNow(double end, int width)
@@ -85,10 +93,14 @@ namespace Brutus {
 			const int r = Misc::report3(received);
 			sent = Misc::snr3(r);
 			auto packet = Misc::callPacket(call, received, Misc::dxHash(dxId), dxBatch);
+			if(locator && dxLocator && Misc::canCarryLocator(call))
+			{
+				packet = Misc::withLocator(packet, *locator);
+			}
 			double callStart = replyAt(end);
 			for (const auto &fragment : Misc::fragmentPackets(call))
 			{
-				out.send({fragment, speed, hz, callStart, amp ? amp() : .3, FecScheme::ldpc});
+				out.send({fragment, speed, hz, callStart, amp ? amp() : .3});
 				callStart += frameSeconds(speed, fragment.zeroPayloadBits) + Misc::guard;
 			}
 			const double start = callStart;
@@ -98,12 +110,12 @@ namespace Brutus {
 				speed,
 				hz,
 				start,
-				amp ? amp() : .3,
-				FecScheme::ldpc
+				amp ? amp() : .3
 			});
 
 			phase = Phase::called;
-			deadline = start + 3 * frameSeconds(speed, packet.zeroPayloadBits) + Misc::maxCallers * frameSeconds(Speed::deep) + 5;
+			deadline = start + 3 * frameSeconds(speed, packet.zeroPayloadBits)
+					+ Misc::maxCallers * frameSeconds(Speed::deep) + 5;
 
 			Misc::notify(out,
 			{
@@ -122,14 +134,16 @@ namespace Brutus {
 				hz,
 				{},
 				{},
-				speed
+				speed,
+				0,
+				locatorText(dxLocator)
 			});
 		}
 
 		bool ours(const Frame &f) const
 		{
 			return std::abs(f.carrierHz-hz) <= Misc::replyTolerance ||
-						(previous>0&&std::abs(f.carrierHz-previous) <= Misc::replyTolerance);
+				(previous>0&&std::abs(f.carrierHz-previous) <= Misc::replyTolerance);
 		}
 
 		void complete(bool acknowledged)
@@ -238,11 +252,10 @@ namespace Brutus {
 						f.speed,
 						hz,
 						start,
-						amp ? amp() : .3,
-						FecScheme::ldpc
+						amp ? amp() : .3
 					});
 					phase = Phase::sending73;
-					deadline = start + frameSeconds(f.speed, 2);
+					deadline = start + frameSeconds(f.speed, ackZeroBits);
 					Misc::notify(out,
 					{
 						Activity::confirming,
@@ -255,6 +268,7 @@ namespace Brutus {
 				speed = f.speed;
 				dxBatch = int((p>>5)&3);
 				received = f.snr;
+				dxLocator = f.locator;
 
 				if(phase == Phase::called)
 				{
@@ -278,7 +292,7 @@ namespace Brutus {
 			}
 			else if(f.kind() == FrameType::rogerReport &&
 					phase == Phase::called &&
-					f.packet.zeroPayloadBits == 0 && !(p&1) &&
+					f.packet.zeroPayloadBits == pairZeroBits && !(p&1) &&
 					f.speed <= speed &&
 					int((p>>7)&15) == Misc::hash4(dxId) &&
 					int((p>>5)&3) == dxBatch &&
@@ -344,6 +358,11 @@ namespace Brutus {
 		state_->choose = std::move(chooseHz);
 		state_->amp = std::move(amplitude);
 		state_->simulateMiss = simulateMissedReport;
+	}
+
+	void SearchAndPounceEngine::setLocator(std::optional<int> locator)
+	{
+		state_->locator = locator;
 	}
 
 	void SearchAndPounceEngine::prime(int hz, Speed speed, int batch)

@@ -6,6 +6,7 @@
 #include <unordered_set>
 
 #include "Exchange.h"
+#include "CarrierSense.h"
 #include "CQEngine.h"
 #include "SearchAndPounceEngine.h"
 #include "Misc.h"
@@ -21,6 +22,7 @@ namespace Brutus
 			int hz;
 			int snr;
 			int remoteSnr;
+			std::optional<int> locator;
 		};
 
 		struct Attempt
@@ -37,9 +39,17 @@ namespace Brutus
 			std::optional<Speed> previous;
 		};
 
+		// Grace second after each CQ, the 0.25 s CALL margin and the 1 s margin after a 7-character CALL.
+		static constexpr int maxCallsign = 19;
+		static constexpr double graceSeconds = 1;
+		static constexpr double activityGapSeconds = .5;
+		static constexpr double shortWindowMarginSeconds = 1;
+
 		std::string call;
 		Speed speed;
 		int hz;
+		Speed cqSpeed;
+		Speed roundSpeed;
 		EngineOutput out;
 		std::mt19937 rng;
 		bool simultaneous = false;
@@ -50,9 +60,17 @@ namespace Brutus
 		int batch = 0;
 		int batchSequence = 0;
 		double next = 0;
-		double lo = 0;
-		double hi = 0;
+		double windowStart = 0;
+		double windowEnd = 0;
+		double fullWindowEnd = 0;
+		int announcedWidth = 0;
+		double callStart = 0;
 		double idle = 0;
+		bool senseArmed = false;
+		bool graceDone = false;
+		bool extensionChecked = false;
+		std::optional<int> locator;
+		CarrierSense *sense = nullptr;
 		WorkPreference preference = WorkPreference::random;
 		std::function<int(int)> choose;
 		std::function<double()> amp;
@@ -62,42 +80,66 @@ namespace Brutus
 		std::unordered_map<std::uint32_t, Caller> awaiting73;
 		std::vector<std::pair<double, Update>> later;
 
-		State(std::string c, Speed s, int h, EngineOutput o, unsigned seed) :
-				call(std::move(c)), speed(s), hz(h), out(std::move(o)), rng(seed){}
+		State(std::string c,
+			Speed s,
+			int h,
+			EngineOutput o,
+			unsigned seed) :
+		call(	std::move(c)),
+			speed(s),
+			hz(h),
+			cqSpeed(s),
+			roundSpeed(s),
+			out(std::move(o)),
+			rng(seed)
+		{
+		}
 
 		std::uint16_t dxId() const
 		{
 			return static_cast<std::uint16_t>(Misc::stationId(call));
 		}
 
+		static std::string locatorText(std::optional<int> value)
+		{
+			return value ? Misc::decodeLocator(*value) : std::string{};
+		}
+
 		Speed reportSpeed(const Candidate &candidate,int loss = 0) const
 		{
-			const auto adaptive = Misc::replySpeed(candidate.caller.snr-loss, speed);
+			const auto adaptive = Misc::replySpeed(candidate.caller.snr-loss, roundSpeed);
 			return candidate.previous ? std::max(adaptive, static_cast<Speed>(std::min(int(Speed::deep), int(*candidate.previous)+1))) : adaptive;
 		}
 
 		void send(Packet packet, Speed at, int carrier, double start, double amplitude = 0.3)
 		{
-			out.send({packet, at, carrier, start, amplitude, FecScheme::ldpc});
+			out.send({packet, at, carrier, start, amplitude});
 		}
 
 		void invite(double start)
 		{
 			batch = (batch+1)&3;
 			++batchSequence;
-			const int demand = int(callers.size()) * Misc::callSpacing(speed) / Misc::callSpacing(Speed::fast);
+			roundSpeed = cqSpeed;
+			const int demand = int(callers.size()) * Misc::callSpacing(roundSpeed) / Misc::callSpacing(Speed::fast);
 			const int code = demand<2?0:demand<5?1:demand<9?2:3;
 			const int width = Misc::widths[code];
+			announcedWidth = width;
 			const auto [low, high]=Misc::cqCenterLimits(width);
 			hz = std::clamp(choose ? choose(width) : hz, low, high);
 			double cqStart = start;
 			for (const auto &fragment : Misc::fragmentPackets(call))
 			{
-				send(fragment, speed, hz, cqStart, amp ? amp() : .3);
-				cqStart += frameSeconds(speed, fragment.zeroPayloadBits) + Misc::guard;
+				send(fragment, roundSpeed, hz, cqStart, amp ? amp() : .3);
+				cqStart += frameSeconds(roundSpeed, fragment.zeroPayloadBits) + Misc::guard;
 			}
-			const auto cq = Misc::cqPacket(call, batch, code);
-			send(cq, speed, hz, cqStart, amp ? amp() : .3);
+			const bool withLocator = locator && Misc::canCarryLocator(call);
+			auto cq = Misc::cqPacket(call, batch, code);
+			if (withLocator)
+			{
+				cq = Misc::withLocator(cq, *locator);
+			}
+			send(cq, roundSpeed, hz, cqStart, amp ? amp() : .3);
 
 			later.emplace_back(cqStart, Update
 			{
@@ -106,20 +148,42 @@ namespace Brutus
 				hz,
 				{},
 				{},
-				speed,
-				width
+				roundSpeed,
+				width,
+				withLocator ? locatorText(locator) : std::string{}
 			});
 
 			callers.clear();
 			listening = true;
-			const double callStart = cqStart + frameSeconds(speed, cq.zeroPayloadBits) + Misc::guard;
-			lo = callStart + frameSeconds(speed, maxZeroPayloadBits) - .3;
-			hi = callStart + frameSeconds(speed) + 3 * Misc::guard + .2 + Misc::slack;
+			callStart = cqStart + frameSeconds(roundSpeed, cq.zeroPayloadBits) + Misc::guard;
+			senseArmed = false;
+			graceDone = false;
+			extensionChecked = sense == nullptr;
+			windowStart = callStart - .3;
+			fullWindowEnd = callStart + callSequenceDuration(maxCallsign, withLocator) + Misc::slack;
+			windowEnd = sense ? callStart + callSequenceDuration(7, withLocator) + shortWindowMarginSeconds : fullWindowEnd;
+		}
+
+		double callSequenceDuration(int length, bool withLocator) const
+		{
+			const int extra = withLocator ? locatorBits : 0;
+			if (length <= 7) return frameSeconds(roundSpeed, Misc::callZeroBits(length) - extra);
+			double duration = 0;
+			for (int offset = 0; offset < length; offset += 7)
+			{
+				duration += frameSeconds(roundSpeed, Misc::callZeroBits(std::min(7, length - offset))) + Misc::guard;
+			}
+			return duration - Misc::guard + frameSeconds(roundSpeed, extendedCallZeroBits - extra);
 		}
 
 		void hear(const Frame &f)
 		{
-			if(!listening || f.endSeconds<lo || f.endSeconds>hi)
+			if(!listening || f.endSeconds<windowStart || f.endSeconds>fullWindowEnd)
+			{
+				return;
+			}
+
+			if(std::abs(f.carrierHz-hz) > announcedWidth/2 + Misc::replyTolerance)
 			{
 				return;
 			}
@@ -128,7 +192,7 @@ namespace Brutus
 
 			if(f.kind() == FrameType::rogerReport &&
 				Misc::ackSignoff(p) &&
-				f.speed == speed &&
+				f.speed == roundSpeed &&
 				Misc::hash12(dxId()) == Misc::ackDx(p) &&
 				Misc::ackBatch(p) == ((batch+3)&3))
 			{
@@ -149,9 +213,14 @@ namespace Brutus
 				return;
 			}
 			if(f.kind() != FrameType::call ||
-				f.speed != speed ||
+				f.speed != roundSpeed ||
 				int(p&3) != batch ||
 				int((p>>2)&3) != Misc::dxHash(dxId()))
+			{
+				return;
+			}
+
+			if(locator && !f.locator)
 			{
 				return;
 			}
@@ -177,7 +246,8 @@ namespace Brutus
 				name,
 				f.carrierHz,
 				f.snr,
-				Misc::snr3(int((p>>4)&7))
+				Misc::snr3(int((p>>4)&7)),
+				f.locator
 			};
 
 			callers.push_back(c);
@@ -188,7 +258,9 @@ namespace Brutus
 				c.hz,
 				{},
 				{},
-				speed
+				roundSpeed,
+				0,
+				locatorText(c.locator)
 			});
 		}
 
@@ -207,7 +279,9 @@ namespace Brutus
 				c.name,
 				c.hz,
 				Misc::snr5(Misc::report5(c.snr)),
-				c.remoteSnr,at
+				c.remoteSnr,at,
+				0,
+				locatorText(c.locator)
 			});
 
 			if(sends == 1)
@@ -221,7 +295,9 @@ namespace Brutus
 				c.name,
 				c.hz,
 				Misc::snr5(Misc::report5(c.snr)),
-				c.remoteSnr,at
+				c.remoteSnr,at,
+				0,
+				locatorText(c.locator)
 			});
 
 			if(sends>1)
@@ -310,7 +386,7 @@ namespace Brutus
 						const auto &b = partner->caller;
 						used.insert(b.id);
 
-						const auto at = Misc::replySpeed(std::min(a.snr, b.snr), speed);
+						const auto at = Misc::replySpeed(std::min(a.snr, b.snr), roundSpeed);
 						const auto p = Misc::field(Misc::hash12(a.id), 33) |
 										Misc::field(Misc::report5(a.snr), 28) |
 										Misc::field(Misc::hash12(b.id), 16) |
@@ -319,14 +395,14 @@ namespace Brutus
 										Misc::field(batch, 5);
 						send(
 						{
-							MessageType::rogerReport,p},
+							MessageType::rogerReport,p,pairZeroBits},
 							at,
 							(a.hz+b.hz)/2,
 							start+offset,
 							amp ? amp() : .3
 						);
 
-						offset += frameSeconds(at);
+						offset += frameSeconds(at, pairZeroBits);
 
 						finish(a, 1, start+offset, at);
 						finish(b, 1, start+offset, at);
@@ -451,7 +527,48 @@ namespace Brutus
 				}
 			}
 
-			if(!listening || now < hi+Misc::latency)
+			if(!listening)
+			{
+				return;
+			}
+
+			if(sense && !graceDone && !senseArmed && now >= callStart)
+			{
+				sense->arm();
+				senseArmed = true;
+			}
+
+			if(senseArmed && !graceDone)
+			{
+				if(const auto busy = sense->judge(graceSeconds))
+				{
+					graceDone = true;
+					if(*busy || !callers.empty())
+					{
+						cqSpeed = speed;
+					}
+					else
+					{
+						cqSpeed = static_cast<Speed>(std::min(int(Speed::deep), int(roundSpeed)+1));
+						closeConfirmations();
+						callers.clear();
+						listening = false;
+						invite(now);
+						return;
+					}
+				}
+			}
+
+			if(sense && !extensionChecked && now >= windowEnd)
+			{
+				extensionChecked = true;
+				if(!sense->quietFor(activityGapSeconds))
+				{
+					windowEnd = fullWindowEnd;
+				}
+			}
+
+			if(now < windowEnd + Misc::latency)
 			{
 				return;
 			}
@@ -469,29 +586,29 @@ namespace Brutus
 	};
 
 	CQEngine::CQEngine(std::string call,
-						Speed speed,
-						int hz,
-						EngineOutput out,
-						unsigned seed) :
-		state_(std::make_unique<State>(std::move(call),
-										speed,
-										hz,
-										std::move(out),
-										seed))
+			Speed speed,
+			int hz,
+			EngineOutput out,
+			unsigned seed) :
+	state_(std::make_unique<State>(std::move(call),
+			speed,
+			hz,
+			std::move(out),
+			seed))
 	{
 	}
 
 	CQEngine::~CQEngine() = default;
 
 	void CQEngine::options(int capacity,
-							int retryCount,
-							WorkPreference preference,
-							std::function<int(int)> chooseHz,
-							std::function<double()> amplitude,
-							double startAt,
-							double idleGap,
-							bool simultaneous,
-							bool workDupes)
+				int retryCount,
+				WorkPreference preference,
+				std::function<int(int)> chooseHz,
+				std::function<double()> amplitude,
+				double startAt,
+				double idleGap,
+				bool simultaneous,
+				bool workDupes)
 	{
 		state_->capacity = std::clamp(capacity, 1, Misc::maxCallers);
 		state_->retries = std::clamp(retryCount, 0, 10);
@@ -507,6 +624,16 @@ namespace Brutus
 	void CQEngine::setPreference(WorkPreference preference)
 	{
 		state_->preference = preference;
+	}
+
+	void CQEngine::setLocator(std::optional<int> locator)
+	{
+		state_->locator = locator;
+	}
+
+	void CQEngine::setSense(CarrierSense *sense)
+	{
+		state_->sense = sense;
 	}
 
 	void CQEngine::hear(const Frame &f)

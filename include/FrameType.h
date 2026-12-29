@@ -4,16 +4,12 @@ namespace Brutus
 {
     enum class FrameType
     {
-        cq,
-        callNow,
-        qsy,
-        done,
-        call,
-        report,
+		cq,
+		call,
+		report,
 		rogerReport,
-		id,
 		fragment,
 		unknown
-    };
+	};
 
 }

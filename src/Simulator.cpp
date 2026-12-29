@@ -5,6 +5,7 @@
 #include <stdexcept>
 
 #include "FindNextFrequency.h"
+#include "CarrierSense.h"
 #include "CQEngine.h"
 #include "SearchAndPounceEngine.h"
 #include "Simulator.h"
@@ -60,6 +61,7 @@ namespace Brutus
 		std::vector<Invitation> invitations;
 		SimulationStatus result;
 		BandEnergy band;
+		CarrierSense sense;
 		std::int64_t rendered{};
 		double now{};
 		int lastDx{};
@@ -67,6 +69,11 @@ namespace Brutus
 		unsigned seed()
 		{
 			return static_cast<unsigned>(rng());
+		}
+
+		std::optional<int> ownLocator() const
+		{
+			return settings.useLocators ? Misc::encodeLocator(settings.locator) : std::nullopt;
 		}
 
 		double unit()
@@ -103,6 +110,8 @@ namespace Brutus
 						0,
 						settings.simultaneous,
 						settings.workDupes);
+				dx->setLocator(ownLocator());
+				dx->setSense(&sense);
 
 				constexpr std::array<std::string_view, 12> names
 				{
@@ -139,7 +148,7 @@ namespace Brutus
 						std::move(name),
 						hz,
 						-16+unit()*20,
-						settings.qsb*(.4+unit()*.6),
+						settings.simulatedNoise ? settings.qsb*(.4+unit()*.6) : 0,
 						20+unit()*40,
 						unit()*6.28,
 						1+unit()*40,
@@ -223,7 +232,7 @@ namespace Brutus
 							b.name,
 							b.hz,
 							-3-unit()*9,
-							3+unit()*4,
+							settings.simulatedNoise ? 3+unit()*4 : 0,
 							20+unit()*40,
 							unit()*6.28,
 							0,
@@ -258,8 +267,7 @@ namespace Brutus
 							tx.speed,
 							tx.hz,
 							0,
-							tx.amplitude,
-							tx.fec
+							tx.amplitude
 						),
 						local
 					});
@@ -327,7 +335,7 @@ namespace Brutus
 
 			for (auto &x:mix)
 			{
-				x = float(noise(noiseRng));
+				x = settings.simulatedNoise ? float(noise(noiseRng)) : 0.f;
 			}
 
 			for (const auto &s:active)
@@ -349,7 +357,7 @@ namespace Brutus
 				return std::generate_canonical<double, 53>(noiseRng);
 			};
 
-			if (!mix.empty() && rnd()<settings.qrn*.05*mix.size()/sampleRate)
+			if (settings.simulatedNoise && !mix.empty() && rnd()<settings.qrn*.05*mix.size()/sampleRate)
 			{
 				bursts.push_back(
 				{
@@ -379,7 +387,7 @@ namespace Brutus
 			{
 				const double t = (rendered+std::int64_t(i))/double(sampleRate);
 				const double qrm = (std::sin(tau*t/7.3)>.4?std::sin(tau*1150*t):0)+(std::sin(tau*t/11.1+1)>.2?std::sin(tau*2350*t):0);
-				pcm[i] = std::int16_t(30000*std::clamp(mix[i]+settings.qrm*.005*qrm,-1., 1.));
+				pcm[i] = std::int16_t(30000*std::clamp(mix[i]+(settings.simulatedNoise ? settings.qrm*.005*qrm : 0.),-1., 1.));
 			}
 			rendered = end;
 			return pcm;
@@ -428,7 +436,8 @@ namespace Brutus
 						int((p>>5)&3),
 						f.speed,
 						now,
-						Misc::cqWidth(p)
+						Misc::cqWidth(p),
+						f.locator ? Misc::decodeLocator(*f.locator) : std::string{}
 					};
 
 					if (it==invitations.end())
@@ -496,6 +505,7 @@ namespace Brutus
 					{
 						auto caller = std::make_unique<SearchAndPounceEngine>(settings.callsign, it->name, it->id, 0, output(true), seed());
 						caller->prime(it->hz, it->speed, it->batch);
+						caller->setLocator(ownLocator());
 						caller->options(settings.retries, [this](int avoid, int low, int high, Speed speed)
 						{
 							return choose(avoid, low, high, speed);
@@ -507,7 +517,9 @@ namespace Brutus
 							it->hz,
 							{},
 							{},
-							it->speed
+							it->speed,
+							0,
+							it->locator
 						});
 						ours.push_back(std::move(caller));
 					}
@@ -517,6 +529,7 @@ namespace Brutus
 			result.elapsed = now;
 			result.pcm = render(now);
 			band.observe(result.pcm);
+			sense.feed(result.pcm);
 			receiver.feed(result.pcm, [&](const Frame &f)
 			{
 				result.frames.push_back(f);
@@ -569,6 +582,7 @@ namespace Brutus
 						}
 					};
 					a.caller = std::make_unique<SearchAndPounceEngine>(a.name, settings.callsign, std::uint16_t(Misc::stationId(settings.callsign)), a.hz, std::move(out), seed());
+					a.caller->setLocator(settings.useLocators ? std::optional<int>(int(rng() % 32400)) : std::nullopt);
 					a.caller->options(3,
 					[this](int avoid, int low, int high, Speed speed)
 					{

@@ -22,34 +22,38 @@ namespace Brutus
     */
 
 	inline constexpr int sampleRate = 12000;
-	inline constexpr int codedBits = 126;
-	inline constexpr int shortCodedBits = 82;
+	inline constexpr int payloadBits = 60;
+	inline constexpr int codedBits = 156;
 	inline constexpr int preambleLength = 20;
 	inline constexpr int pilotCount = 10;
 	inline constexpr int symbols = preambleLength + pilotCount + codedBits;
-	inline constexpr int shortSymbols = preambleLength + pilotCount + shortCodedBits;
-	inline constexpr int maxZeroPayloadBits = 32;
+	inline constexpr int maxZeroPayloadBits = payloadBits;
+	inline constexpr int locatorBits = 15;
+	inline constexpr int reportZeroBits = payloadBits - 24;
+	inline constexpr int pairZeroBits = payloadBits - 45;
+	inline constexpr int ackZeroBits = payloadBits - 43;
+	inline constexpr int callsignDescriptorZeroBits = payloadBits - 44;
+	inline constexpr int extendedCallZeroBits = payloadBits - 41;
 
 	std::string_view speedName(Speed speed);
 	std::string_view kindName(FrameType kind);
 
 	std::uint64_t encodeCallsign(std::string_view call);
-	std::uint64_t encodePacket(Packet packet);
 
 	std::string decodeCallsign(std::uint64_t value);
 	std::string decodeCallsign(std::uint64_t value, int characters);
-
-	std::array<int, codedBits> encodeCodeword(Packet packet, FecScheme scheme = FecScheme::polar);
-	std::array<int, shortCodedBits> encodeShortCodeword(Packet packet);
+	int base38LengthForBits(int bits);
+	std::uint64_t base38Limit(int characters);
 
 	std::vector<int> encodeVariableCodeword(Packet packet);
-	std::vector<float> modulate(Packet packet, Speed speed, double centerHz, double phase = 0, double amplitude = 0.3, FecScheme scheme = FecScheme::polar);
+	std::vector<float> modulate(Packet packet, Speed speed, double centerHz, double phase = 0, double amplitude = 0.3);
 
-	std::optional<Packet> decodePacket(std::uint64_t word, int zeroPayloadBits = 0);
-	std::optional<Packet> decodeCodeword(std::span<const double, codedBits> input, FecScheme scheme = FecScheme::polar);
-	std::optional<Packet> decodeShortCodeword(std::span<const double, shortCodedBits> input);
 	std::optional<Packet> decodeVariableCodeword(std::span<const double> input, int zeroPayloadBits);
-	std::optional<Packet> decodeAnyCodeword(std::span<const double, codedBits> input);
+
+	namespace detail
+	{
+		std::vector<double> pulse(int samplesPerSymbol);
+	}
 
 	inline constexpr double rollOff = 0.35;
 

@@ -24,11 +24,12 @@ int main (int argc, char** argv)
 
 		QTimer::singleShot(4500,&app,[&]
 		{
-			if (!window.smokeTestPassed())
+			const bool passed = window.smokeTestPassed();
+			if (!passed)
 			{
 				qWarning("Simulator CQ or variable-format codec smoke checks failed.");
-				app.exit(1);
 			}
+			app.exit(passed ? 0 : 1);
 		});
 	}
 

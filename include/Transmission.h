@@ -2,11 +2,11 @@
 
 #include "ModemSettings.h"
 #include "Speed.h"
-#include "Fec.h"
 #include "Packet.h"
 
 namespace Brutus
 {
+	// The packet is the on-air form: a locator is already folded into its payload and zero-tail length.
 	struct Transmission
 	{
 		Packet packet;
@@ -14,7 +14,6 @@ namespace Brutus
 		int hz;
 		double start;
 		double amplitude;
-		FecScheme fec{FecScheme::polar};
 		[[nodiscard]] double end() const { return start + frameSeconds(speed, packet.zeroPayloadBits); }
 	};
 }

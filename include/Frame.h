@@ -11,7 +11,6 @@
 #include <vector>
 
 #include "Speed.h"
-#include "Fec.h"
 #include "MessageType.h"
 #include "Packet.h"
 #include "FrameType.h"
@@ -26,8 +25,10 @@ namespace Brutus
 		double endSeconds;
 		int zeroPayloadBits{};
 		std::string reconstructedCallsign;
+		std::optional<int> locator{};
 		[[nodiscard]] FrameType kind() const;
 		[[nodiscard]] std::string callsign() const;
 		[[nodiscard]] bool isSignoff() const;
+		[[nodiscard]] int airZeroPayloadBits() const;
 	};
 }

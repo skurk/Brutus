@@ -1,5 +1,7 @@
 #pragma once
 
+#include <string>
+
 #include "Speed.h"
 #include "WorkPreference.h"
 
@@ -21,6 +23,9 @@ namespace Brutus
 		bool workDupes{};
 		WorkPreference preference{WorkPreference::random};
 		int invitationSeconds{30};
+		bool useLocators{};
+		std::string locator;
+		bool simulatedNoise{true};
 	};
 }
 

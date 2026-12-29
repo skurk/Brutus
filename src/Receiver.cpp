@@ -4,7 +4,6 @@
 #include <numbers>
 
 #include "ModemSettings.h"
-#include "DataBitsLookup.h"
 #include "Channel.h"
 
 namespace Brutus

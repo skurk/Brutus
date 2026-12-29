@@ -4,7 +4,6 @@
 #include <numbers>
 
 #include "ModemSettings.h"
-#include "DataBitsLookup.h"
 #include "Channel.h"
 #include "Misc.h"
 
@@ -19,85 +18,118 @@ namespace Brutus
 			{
 				for (int k = 0; k < preambleLength; ++k)
 				{
-					result[b * subBins + o][k] = double(preamble[k]) * std::polar(1.0, -2 * pi * (b + (double(o) / subBins - 0.5)) * (5.0 / 16) * k);
+					result[b * subBins + o][k] = double(preamble[k]) *
+									std::polar(1.0, -2 * pi *
+									(b + (double(o) / subBins - 0.5)) *
+									(5.0 / 16) * k);
 				}
 			}
 		}
-	    return result;
+		return result;
 	}();
 
 
-    const auto rxPulse = detail::pulse(rxSps);
+	const auto rxPulse = detail::pulse(rxSps);
 
-    std::optional<std::string> assembleCallsign(const Frame &main, const std::vector<Frame> &fragments)
-    {
-        std::uint32_t id = 0;
-        int nameLength = 0;
-        if (main.kind() == FrameType::cq)
-        {
-            const auto slot = main.packet.payload >> 7;
-            const auto value = slot - 114415582592ULL;
-            id = static_cast<std::uint32_t>(value >> 5);
-            nameLength = int(value & 31);
-        }
-        else if (main.kind() == FrameType::call)
-        {
-            id = static_cast<std::uint32_t>((main.packet.payload >> 13) & 0xfffffff);
-            nameLength = int((main.packet.payload >> 8) & 31);
-        }
-        if (nameLength < 8 || nameLength > 19) return std::nullopt;
-        const int parts = (nameLength + 6) / 7;
-        const int tag = int(id & 31);
-        const std::array<int,3> subtypes{6,7,0};
-        const double mainStart = main.endSeconds - frameSeconds(main.speed, main.packet.zeroPayloadBits);
-        std::vector<Frame> ordered = fragments;
-        std::sort(ordered.begin(), ordered.end(), [](const Frame &a, const Frame &b) { return a.endSeconds < b.endSeconds; });
-        for (std::size_t first = 0; first < ordered.size(); ++first)
-        {
-            std::string name;
-            const Frame *previous = nullptr;
-            bool good = true;
-            for (int part = 0; part < parts; ++part)
-            {
-                const auto it = std::find_if(ordered.begin() + static_cast<std::ptrdiff_t>(first), ordered.end(), [&](const Frame &f)
-                {
-                    const auto p = f.packet.payload;
-                    if (f.kind() != FrameType::fragment || f.speed != main.speed || int((p >> 3) & 31) != tag || int(p & 7) != subtypes[part] || std::abs(f.carrierHz - main.carrierHz) > 75 || f.endSeconds >= mainStart) return false;
-                    if (previous)
-                    {
-                        const double start = f.endSeconds - frameSeconds(f.speed, f.packet.zeroPayloadBits);
-                        return start >= previous->endSeconds - .05 && start <= previous->endSeconds + 2.0;
-                    }
-                    return true;
-                });
-                if (it == ordered.end()) { good = false; break; }
-                const int chars = (45 - it->packet.zeroPayloadBits - 8 == 6) ? 1 :
-                                  (45 - it->packet.zeroPayloadBits - 8 == 11) ? 2 :
-                                  (45 - it->packet.zeroPayloadBits - 8 == 16) ? 3 :
-                                  (45 - it->packet.zeroPayloadBits - 8 == 21) ? 4 :
-                                  (45 - it->packet.zeroPayloadBits - 8 == 27) ? 5 :
-                                  (45 - it->packet.zeroPayloadBits - 8 == 32) ? 6 :
-                                  (45 - it->packet.zeroPayloadBits - 8 == 37) ? 7 : 0;
-                auto segment = decodeCallsign(it->packet.payload >> 8, chars);
-                if (chars == 0 || name.size() + segment.size() > 19) { good = false; break; }
-                name += segment;
-                previous = &*it;
-            }
-            if (good && int(name.size()) == nameLength && Misc::stationId(name) == id) return name;
-        }
-        return std::nullopt;
-    }
+	std::optional<std::string> assembleCallsign(const Frame &main, const std::vector<Frame> &fragments)
+	{
+		std::uint32_t id = 0;
+		int nameLength = 0;
+		if (main.kind() == FrameType::cq)
+		{
+			const auto slot = main.packet.payload >> 7;
+			const auto value = slot - 114415582592ULL;
+			id = static_cast<std::uint32_t>(value >> 5);
+			nameLength = int(value & 31);
+		}
+		else if (main.kind() == FrameType::call)
+		{
+			id = static_cast<std::uint32_t>((main.packet.payload >> 13) & 0xfffffff);
+			nameLength = int((main.packet.payload >> 8) & 31);
+		}
 
-    Complex matched(std::span<const Complex> mixed, int center, int start)
-    {
-        const auto half = static_cast<int>(rxPulse.size()) / 2;
-        Complex sum{};
-        for (int i = std::max(start, center - half); i < std::min(int(mixed.size()), center + half + 1); ++i)
-        {
-            sum += mixed[i] * rxPulse[i - center + half];
-        }
-        return sum;
-    }
+		if (nameLength < 8 || nameLength > 19)
+		{
+			return std::nullopt;
+		}
+
+		const int parts = (nameLength + 6) / 7;
+		const int tag = int(id & 31);
+		const std::array<int,3> subtypes{6,7,0};
+		const double mainStart = main.endSeconds - frameSeconds(main.speed, main.airZeroPayloadBits());
+
+		std::vector<Frame> ordered = fragments;
+		std::sort(ordered.begin(), ordered.end(), [](const Frame &a, const Frame &b) { return a.endSeconds < b.endSeconds; });
+
+		for (std::size_t first = 0; first < ordered.size(); ++first)
+		{
+			std::string name;
+			const Frame *previous = nullptr;
+			bool good = true;
+
+			for (int part = 0; part < parts; ++part)
+			{
+				const auto it = std::find_if(ordered.begin() + static_cast<std::ptrdiff_t>(first),
+								ordered.end(),
+								[&](const Frame &f)
+				{
+					const auto p = f.packet.payload;
+					if (f.kind() != FrameType::fragment ||
+						f.speed != main.speed ||
+						int((p >> 3) & 31) != tag ||
+						int(p & 7) != subtypes[part] ||
+						std::abs(f.carrierHz - main.carrierHz) > 75 ||
+						f.endSeconds >= mainStart)
+					{
+						return false;
+					}
+
+					if (previous)
+					{
+						const double start = f.endSeconds - frameSeconds(f.speed, f.packet.zeroPayloadBits);
+						return start >= previous->endSeconds - .05 && start <= previous->endSeconds + 2.0;
+					}
+					return true;
+				});
+
+				if (it == ordered.end())
+				{
+					good = false;
+					break;
+				}
+
+				const int chars = base38LengthForBits(payloadBits - it->packet.zeroPayloadBits - 8);
+				auto segment = decodeCallsign(it->packet.payload >> 8, chars);
+
+				if (chars == 0 || name.size() + segment.size() > 19)
+				{
+					good = false;
+					break;
+				}
+
+				name += segment;
+				previous = &*it;
+			}
+
+			if (good && int(name.size()) == nameLength && Misc::stationId(name) == id)
+			{
+				return name;
+			}
+		}
+		return std::nullopt;
+	}
+
+	Complex matched(std::span<const Complex> mixed, int center, int start)
+	{
+		const auto half = static_cast<int>(rxPulse.size()) / 2;
+		Complex sum{};
+
+		for (int i = std::max(start, center - half); i < std::min(int(mixed.size()), center + half + 1); ++i)
+		{
+			sum += mixed[i] * rxPulse[i - center + half];
+		}
+		return sum;
+	}
 
 
 	void Channel::store(Peak peak)
@@ -342,10 +374,12 @@ namespace Brutus
 
 		noise = std::max(1.0, noise / (preambleLength - 2));
 		std::array<Complex, pilotCount> channel{}, smoothed{};
+
 		for (int p=0; p < pilotCount; ++p)
 		{
 			channel[p] = signal[preambleLength + (p + 1) * n / pilotCount + p] * double(pilots[p]);
 		}
+
 		for (int p=0; p < pilotCount; ++p)
 		{
 			auto sum = 2.0 * channel[p];
@@ -354,6 +388,7 @@ namespace Brutus
 			if (p + 1 < pilotCount) { sum += channel[p+1]; ++count; }
 			smoothed[p] = sum / double(count);
 		}
+
 		auto packet = decodeSymbols(signal, smoothed, reference, noise, zeroPayloadBits);
 
 		if (!packet)
@@ -369,20 +404,27 @@ namespace Brutus
 		const int decodedEnd = start + frameSymbolCount * rxSps;
 		const double baud = double(sampleRate) / sps_;
 		const double ratio = std::max(0.001, std::norm(reference) / noise - 1.0 / preambleLength);
+		const auto [logical, locator] = Misc::splitLocator(*packet);
+
 		const Frame frame
 		{
-			*packet,
+			logical,
 			speed_,
 			int(std::nearbyint(peak.hz + phaseStep * baud / (2 * pi))),
 			int(std::clamp(std::nearbyint(10 * std::log10(ratio * baud / 2500)), -63.0, 63.0)),
 			double(origin + Clock(decodedEnd) * decimation) / sampleRate,
-			zeroPayloadBits,
-			""
-
+			logical.zeroPayloadBits,
+			"",
+			locator
 		};
+
 		const auto kind = frame.kind();
 
-		if (kind == FrameType::unknown || ((kind == FrameType::call && frame.zeroPayloadBits != 4) && !validCallsign(frame.callsign())) || (kind == FrameType::id && !validCallsign(frame.callsign())))
+		if (kind == FrameType::unknown || (
+			kind == FrameType::call &&
+			frame.packet.zeroPayloadBits != extendedCallZeroBits &&
+			!validCallsign(frame.callsign()))
+			)
 		{
 			return std::nullopt;
 		}
@@ -407,26 +449,48 @@ namespace Brutus
 			}
 			const Peak peak = pending_[i];
 			auto frame = decode(peak, z);
+
 			if (!frame)
 			{
-				if (z == 0) pending_.erase(pending_.begin() + static_cast<std::ptrdiff_t>(i));
-				else { pending_[i].nextZeroPayloadBits = z - 1; ++i; }
+				if (z == 0)
+				{
+					pending_.erase(pending_.begin() + static_cast<std::ptrdiff_t>(i));
+				}
+				else
+				{
+					pending_[i].nextZeroPayloadBits = z - 1; ++i;
+				}
 				continue;
 			}
 			pending_.erase(pending_.begin() + static_cast<std::ptrdiff_t>(i));
+
 			if (frame->kind() == FrameType::fragment)
 			{
 				recentFragments_.push_back(*frame);
 				std::erase_if(recentFragments_, [&](const Frame &f) { return std::abs(frame->endSeconds - f.endSeconds) > 60; });
 				continue;
 			}
-			if ((frame->kind() == FrameType::cq && frame->packet.zeroPayloadBits == 1 && (frame->packet.payload >> 7) >= Misc::callsignPeriod) || (frame->kind() == FrameType::call && frame->packet.zeroPayloadBits == 4))
+
+			if ((frame->kind() == FrameType::cq &&
+				frame->packet.zeroPayloadBits == callsignDescriptorZeroBits &&
+				(frame->packet.payload >> 7) >= Misc::callsignPeriod) ||
+				(frame->kind() == FrameType::call &&
+				frame->packet.zeroPayloadBits == extendedCallZeroBits))
 			{
 				const auto name = assembleCallsign(*frame, recentFragments_);
-				if (!name) continue;
+				if (!name)
+				{
+					continue;
+				}
 				frame->reconstructedCallsign = *name;
 			}
-			if ((frame->kind() == FrameType::call || frame->kind() == FrameType::cq) && !validCallsign(frame->callsign())) continue;
+
+			if ((frame->kind() == FrameType::call ||
+				frame->kind() == FrameType::cq) &&
+				!validCallsign(frame->callsign()))
+			{
+				continue;
+			}
 
 			std::erase_if(recent_, [&](const Frame &f)
 			{
@@ -505,25 +569,34 @@ namespace Brutus
 		}
 	}
 
-	std::optional<Packet> Channel::decodeSymbols(const std::array<Complex, symbols> &signal, const std::array<Complex, pilotCount> &channel, Complex reference, double noise, int zeroPayloadBits)
+	std::optional<Packet> Channel::decodeSymbols(const std::array<Complex,
+				symbols> &signal,
+				const std::array<Complex, pilotCount> &channel,
+				Complex reference,
+				double noise,
+				int zeroPayloadBits)
 	{
 		const int n = transmittedBits(zeroPayloadBits);
-		const auto pilotAt = [n](int p) { return preambleLength + (p + 1) * n / pilotCount + p; };
+		const auto pilotAt = [n](int p)
+		{
+			return preambleLength + (p + 1) * n / pilotCount + p;
+		};
 		std::vector<double> soft(n);
-		int bit = 0, pilot = 0;
+
+		int bit = 0;
+		int pilot = 0;
+
 		for (int k = preambleLength; k < dataSymbols(zeroPayloadBits); ++k)
 		{
-			if (pilot < pilotCount && k == pilotAt(pilot)) { ++pilot; continue; }
+			if (pilot < pilotCount && k == pilotAt(pilot))
+			{
+				++pilot;
+				continue;
+			}
 			const int a = pilot == 0 ? preambleLength - 1 : pilotAt(pilot - 1);
 			const Complex left = pilot == 0 ? reference : channel[pilot - 1];
 			const Complex estimate = left + (channel[pilot] - left) * (double(k - a) / (pilotAt(pilot) - a));
 			soft[bit++] = std::clamp(4 * (signal[k] * std::conj(estimate)).real() / noise, -30.0, 30.0);
-		}
-		if (zeroPayloadBits == 0)
-		{
-			std::array<double, codedBits> full{};
-			std::copy(soft.begin(), soft.end(), full.begin());
-			return decodeAnyCodeword(full);
 		}
 		return decodeVariableCodeword(soft, zeroPayloadBits);
 	}

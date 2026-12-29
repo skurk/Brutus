@@ -1,8 +1,11 @@
 #pragma once
 
 #include <cstdint>
+#include <optional>
 #include <QString>
+#include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "Packet.h"
@@ -49,6 +52,12 @@ namespace Brutus
 			static std::pair<int,int> cqCenterLimits(int width);
 			static std::pair<int,int> cqBounds(int center,int width);
 			static QString text(std::string_view s);
+			static std::optional<int> encodeLocator(std::string_view grid);
+			static std::string decodeLocator(int value);
+			static bool canCarryLocator(std::string_view call);
+			static Packet withLocator(const Packet &logical, int locator);
+			static std::pair<Packet, std::optional<int>> splitLocator(const Packet &wire);
+			static int callZeroBits(int length);
 
 			static constexpr int maxCallers = 27;
 			static constexpr double guard = .25;

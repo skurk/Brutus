@@ -5,6 +5,7 @@
 
 #include "SimulationStatus.h"
 #include "OnAir.h"
+#include "CarrierSense.h"
 #include "Exchange.h"
 #include "SearchAndPounceEngine.h"
 #include "Frame.h"
@@ -29,6 +30,7 @@ namespace Brutus
 
 		SimulationSettings settings;
 		std::mt19937 rng;
+		CarrierSense sense;
 		std::unique_ptr<CQEngine> cq;
 		std::vector<std::unique_ptr<SearchAndPounceEngine>> ours;
 		std::vector<Invitation> invitations;
@@ -62,7 +64,14 @@ namespace Brutus
 				{
 					return FindNextFrequency::CQ(band, rng, lastDx, width, settings.speed);
 				}, {}, 0, 0, settings.simultaneous, settings.workDupes);
+				cq->setLocator(ownLocator());
+				cq->setSense(&sense);
 			}
+		}
+
+		std::optional<int> ownLocator() const
+		{
+			return settings.useLocators ? Misc::encodeLocator(settings.locator) : std::nullopt;
 		}
 
 		EngineOutput output()
@@ -127,7 +136,7 @@ namespace Brutus
 		bool ownEcho(const Frame &f) const
 		{
 			const double end = f.endSeconds;
-			const double start = end - frameSeconds(f.speed, f.packet.zeroPayloadBits);
+			const double start = end - frameSeconds(f.speed, f.airZeroPayloadBits());
 			const double tolerance = .05;
 	
 			return std::any_of(own.begin(), own.end(), [&](const Own &o)
@@ -158,7 +167,7 @@ namespace Brutus
 	
 				std::string resolved = it != invitations.end() ? it->name : name;
 	
-				Invitation item{std::move(resolved), id, f.carrierHz, f.snr, int((p >> 5) & 3), f.speed, now, Misc::cqWidth(p)};
+				Invitation item{std::move(resolved), id, f.carrierHz, f.snr, int((p >> 5) & 3), f.speed, now, Misc::cqWidth(p), f.locator ? Misc::decodeLocator(*f.locator) : std::string{}};
 				if (it == invitations.end())
 				{
 					invitations.push_back(std::move(item));
@@ -222,11 +231,12 @@ namespace Brutus
 	
 			auto caller = std::make_unique<SearchAndPounceEngine>(settings.callsign, it->name, it->id, 0, output(), seed());
 			caller->prime(it->hz, it->speed, it->batch);
+			caller->setLocator(ownLocator());
 			caller->options(settings.retries, [this](int avoid, int low, int high, Speed speed)
 			{
 				return choose(avoid, low, high, speed);
 			});
-	
+
 			result.display.updates.push_back(
 			{
 				Activity::localQueued,
@@ -234,7 +244,9 @@ namespace Brutus
 				it->hz,
 				{},
 				{},
-				it->speed
+				it->speed,
+				0,
+				it->locator
 			});
 			ours.push_back(std::move(caller));
 		}
@@ -338,6 +350,7 @@ namespace Brutus
 	void OnAirSession::observe(std::span<const std::int16_t> pcm)
 	{
 		state_->band.observe(pcm);
+		state_->sense.feed(pcm);
 	}
 
 	OnAirStep OnAirSession::advance(double now, std::span<const Frame> frames, std::span<const std::uint16_t> queued)

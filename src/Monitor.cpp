@@ -6,9 +6,9 @@
 
 namespace Brutus
 {
-    /*
-    ** Start audio monitor on selected audio interface
-    */
+	/*
+	** Start audio monitor on selected audio interface
+	*/
 	QString Monitor::start(const QAudioDevice &device)
 	{
 		stop();
@@ -40,9 +40,9 @@ namespace Brutus
 		return {};
 	}
 
-    /*
-    ** Stop audio monitor playback
-    */
+	/*
+	** Stop audio monitor playback
+	*/
 	void Monitor::stop()
 	{
 		if (sink_)
@@ -55,9 +55,9 @@ namespace Brutus
 		phase_ = 0;
 	}
 
-    /*
-    ** Converts 12kHz mono int16 samples to the output device’s supported sample format and rate
-    */
+	/*
+	** Converts 12kHz mono int16 samples to the output device’s supported sample format and rate
+	*/
 	void Monitor::append(std::span<const std::int16_t> pcm)
 	{
 		if (!stream_)
@@ -97,9 +97,9 @@ namespace Brutus
 		}
 	}
 
-    /*
-    ** Write queued bytes to Qt’s audio stream, return false on error
-    */
+	/*
+	** Write queued bytes to Qt’s audio stream, return false on error
+	*/
 	bool Monitor::pump()
 	{
 			if(!sink_ || !stream_)

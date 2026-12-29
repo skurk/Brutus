@@ -17,6 +17,8 @@
 #include <QCloseEvent>
 #include <QSpinBox>
 #include <QString>
+#include <QTabWidget>
+#include <QEvent>
 
 #include <future>
 #include <unordered_set>
@@ -62,6 +64,18 @@ namespace Brutus
 			void showStep(const SimulationStatus &s);
 			static QString formatDuration(const qint64 milliseconds);
 			void tick();
+			void appendLogRow(const ADIFContact &contact);
+			void loadLogRows();
+			void reloadLog();
+			std::set<int> selectedLogIndexes() const;
+			void exportAllLog();
+			void exportSelectedLog();
+			void clearLog();
+			void deleteSelectedQsos();
+			void showLogMenu(const QPoint &pos);
+			void refitLogColumns();
+			static QString logPath();
+			bool eventFilter(QObject *watched, QEvent *event) override;
 
 			QString operator_;
 			QString logError_;
@@ -70,6 +84,8 @@ namespace Brutus
 			QElapsedTimer clock_;
 			QLineEdit *callsign_ = new QLineEdit, *locator_=new QLineEdit, *dial_=new QLineEdit;
 			QDateTime sessionStarted_;
+			QTabWidget *tabs_ = nullptr;
+			QWidget *logPage_ = nullptr;
 
 			QComboBox *role_ = new QComboBox;
 			QComboBox *profile_ = new QComboBox;
@@ -93,6 +109,8 @@ namespace Brutus
 			QCheckBox *listen_ = new QCheckBox("Enable audio monitor"); 
 			QCheckBox *workDupes_ = new QCheckBox("Work dupes");
 			QCheckBox *simultaneous_ = new QCheckBox("Multi-transmit (within 500 Hz)");
+			QCheckBox *useLocators_ = new QCheckBox("Use locators in exchange");
+			QCheckBox *simulatedNoise_ = new QCheckBox("Simulated RF noise (QRM, QRN, QSB)");
 
 			QPushButton *callCq_ = new QPushButton("Call CQ");
 			QPushButton *start_ = new QPushButton("Start simulator");
@@ -109,6 +127,8 @@ namespace Brutus
 			QTableWidget *cq_ = new QTableWidget;
 			QTableWidget *qso_ = new QTableWidget;
 			QTableWidget *events_ = new QTableWidget;
+			QTableWidget *log_ = new QTableWidget;
+			QPushButton *exportSelected_ = new QPushButton("Export selected");
 
 			QList<QAudioDevice> devices_;
 			QList<QAudioDevice> inputDevices_;
@@ -135,6 +155,7 @@ namespace Brutus
 
 			std::uint64_t nextGeneration_{};
 			std::deque<ADIFContact> logPending_;
+			std::vector<ADIFContact> logContacts_;
 			std::vector<Update> pendingCompletion_;
 
 

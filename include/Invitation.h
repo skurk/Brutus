@@ -12,6 +12,7 @@ namespace Brutus
 		Speed speed;
 		double heardAt;
 		int bandwidth{2400};
+		std::string locator{};
 	};
 }
 

@@ -14,5 +14,6 @@ namespace Brutus
 		std::optional<int> received = 0;
 		std::optional<Speed> speed = Speed::fast;
 		int bandwidth{};
+		std::string locator{};
 	};
 }

@@ -6,6 +6,8 @@
 
 namespace Brutus
 {
+	class CarrierSense;
+
 	class CQEngine
 	{
 		public:
@@ -23,6 +25,8 @@ namespace Brutus
 						 bool simultaneous = false,
 						 bool workDupes = false);
 			void setPreference(WorkPreference preference);
+			void setLocator(std::optional<int> locator);
+			void setSense(CarrierSense *sense);
 			void hear(const Frame &frame);
 			void step(double now);
     	private:

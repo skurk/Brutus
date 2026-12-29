@@ -3,420 +3,124 @@
 #include <limits>
 #include <numbers>
 #include <numeric>
+#include <set>
 #include <stdexcept>
 
 #include "ModemSettings.h"
-#include "DataBitsLookup.h"
 #include "Frame.h"
 #include "MessageType.h"
+#include "LegacyRandom.h"
 
 namespace Brutus
 {
-	constexpr int packetBits = 63;
-	constexpr std::uint64_t payloadMask = (1ULL << 45) - 1;
-	constexpr std::string_view alphabet = " 0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ/";
-	constexpr std::array<int, 7> base38Bits{6,11,16,21,27,32,37};
-	constexpr double pi = std::numbers::pi;
+	constexpr int packetBits = 78;
+		constexpr int infoBits = packetBits - 16;
+		constexpr std::uint64_t payloadMask = (1ULL << payloadBits) - 1;
+		constexpr std::string_view alphabet = " 0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ/";
+		constexpr std::array<int, 7> base38Bits{6,11,16,21,27,32,37};
+		constexpr double pi = std::numbers::pi;
 
-	int base38LengthForBits(int bits)
-	{
-		for (int n = 1; n <= 7; ++n) if (base38Bits[n-1] == bits) return n;
-		return 0;
-	}
-
-	std::uint64_t base38Limit(int characters)
-	{
-		std::uint64_t value = 1;
-		for (int i = 0; i < characters; ++i) value *= 38;
-		return value;
-	}
-
-	// LDPC encoders fixed connection pattern
-	constexpr std::array<std::array<int, 4>, packetBits> edges
-	{
+		int base38LengthForBits(int bits)
 		{
-			{16,22,53,58}, {7,36,50,61},  {16,26,47,57}, {0,30,52,-1},  {1,24,45,-1},  {11,25,50,-1}, {0,-1,-1,-1},
-			{6,19,40,-1},  {8,36,51,-1},  {21,37,50,-1}, {3,-1,-1,-1},  {20,22,-1,-1}, {15,29,59,-1}, {12,19,60,-1},
-			{21,33,45,-1}, {37,39,42,-1}, {3,23,61,-1},  {5,16,41,-1},  {17,27,42,57}, {13,43,-1,-1}, {8,52,55,-1},
-			{5,31,37,-1},  {2,43,46,-1},  {9,12,47,-1},  {28,44,-1,-1}, {15,18,35,-1}, {6,22,38,-1},  {13,31,49,54},
-			{0,40,57,-1},  {7,18,43,58},  {20,32,46,-1}, {4,26,38,-1},  {10,32,-1,-1}, {1,34,61,-1},  {10,29,35,54},
-			{28,29,39,58}, {3,32,55,-1},  {19,23,-1,-1}, {9,21,48,-1},  {14,52,53,-1}, {14,46,-1,-1}, {5,33,44,-1},
-			{8,30,38,54},  {2,23,40,-1},  {6,24,53,-1},  {11,41,56,-1}, {2,49,62,-1},  {27,36,47,60}, {18,51,-1,-1},
-			{9,34,59,-1},  {33,34,35,-1}, {20,48,51,60}, {1,14,48,62},  {10,28,56,-1}, {15,25,49,-1}, {12,17,-1,-1},
-			{4,27,62,-1},  {17,30,39,-1}, {25,26,55,-1}, {4,11,42,-1},  {7,31,44,-1},  {13,24,41,-1}, {45,56,59,-1}
-		}
-	};
-
-	struct Check
-	{
-		std::array<int, 6> indices{};
-		int count{};
-	};
-
-    /*
-    ** LDPC parity-check connections table
-    */
-	constexpr auto checks = []
-	{
-		std::array<Check, packetBits> result{};
-		for (int row = 0; row < packetBits; ++row)
-		{
-			auto &check = result[row];
-			check.indices[check.count++] = packetBits + row;
-
-			if (row > 0)
+			for (int n = 1; n <= 7; ++n)
 			{
-				check.indices[check.count++] = packetBits + row - 1;
-			}
-
-			for (int i : edges[row])
-			{
-				if (i >= 0)
+				if (base38Bits[n-1] == bits)
 				{
-					check.indices[check.count++] = i;
+					return n;
 				}
 			}
-		}
-		return result;
-	}();
-
-    /*
-    ** Compute CRC from polynominal 0x1021
-    */
-	std::uint16_t crc16(std::uint64_t info)
-	{
-		std::uint16_t crc = 0xffff;
-		for (int bit = 46; bit >= 0; --bit)
-		{
-			const auto feedback = (crc >> 15) ^ ((info >> bit) & 1);
-			crc = static_cast<std::uint16_t>((crc << 1) ^ (feedback != 0 ? 0x1021 : 0));
-		}
-		return crc;
-	}
-
-	constexpr int polarLength = 128;
-	constexpr int polarListSize = 16;
-	constexpr std::array<int, 2> punctures {0,1};
-
-    /*
-    ** Marks the two Polar code positions omitted from transmission
-    */
-	bool punctured(int index)
-	{
-		return index == punctures[0] || index == punctures[1];
-	}
-
-    /*
-    ** Convert Gaussian reliability measure and its transformed value
-    */
-	double gaussianPhi(double mean)
-	{
-		if (mean <= 0)
-		{
-			return 1;
-		}
-		if (mean < 10)
-		{
-			return std::exp(-.4527 * std::pow(mean,.86) + .0218);
-		}
-		return std::clamp(std::sqrt(pi / mean) * std::exp(-mean / 4) * (1 - 10 / (7 * mean)),0.0,1.0);
-	}
-
-    /*
-    ** Inverse converted Gaussian reliability measure and its transformed value
-    */
-	double gaussianPhiInverse(double value)
-	{
-		if (value >= 1)
-		{
 			return 0;
 		}
 
-		if (value <= 1e-14)
+		std::uint64_t base38Limit(int characters)
 		{
-			return 1000;
+			std::uint64_t value = 1;
+			for (int i = 0; i < characters; ++i)
+			{
+				value *= 38;
+			}
+			return value;
 		}
 
-		double lo=0, hi=1000;
-
-		for (int i=0;i<64;++i)
+		const std::vector<std::vector<int>> &ldpcChecks()
 		{
-			const double mid = (lo+hi)/2;
-			if (gaussianPhi(mid) > value)
+			static const auto checks = []
 			{
-				lo = mid;
-			}
-			else
-			{
-				hi = mid;
-			}
-		}
-		return (lo+hi)/2;
-	}
-
-    /*
-    ** Use Gaussian Phis to estimate the reliability of each synthesized Polar bit-channel
-    */
-	std::vector<double> polarReliabilities(std::span<const double> channelMeans)
-	{
-		if (channelMeans.size() == 1)
-		{
-			return
-			{
-				channelMeans.front()
-			};
-		}
-
-		const auto half = channelMeans.size()/2;
-		std::vector<double> left(half),right(half);
-
-		for (std::size_t i=0;i<half;++i)
-		{
-			const double a = gaussianPhi(channelMeans[i]);
-			const double b = gaussianPhi(channelMeans[half+i]);
-			left[i] = gaussianPhiInverse(a+b-a*b);
-			right[i] = channelMeans[i]+channelMeans[half+i];
-		}
-		auto result = polarReliabilities(left);
-		auto good = polarReliabilities(right);
-		result.insert(result.end(),good.begin(),good.end());
-		return result;
-	}
-
-	struct PolarDesign
-	{
-		std::array<bool,polarLength> information{};
-		std::array<int,packetBits> positions{};
-	};
-
-    /*
-    ** Choose the 63 most reliable positions and treat the rest as frozen bits
-    */
-	const PolarDesign &polarDesign()
-	{
-		static const auto design=[]
-		{
-			std::array<double,polarLength> means{};
-			means.fill(1.0);
-
-			for (const int index:punctures)
-			{
-				means[index] = 0;
-			}
-
-			const auto reliability = polarReliabilities(means);
-			std::array<int,polarLength> order{};
-
-			for (int i=0;i<polarLength;++i)
-			{
-				order[i] = i;
-			}
-
-			std::stable_sort(order.begin(),order.end(),[&](int a,int b)
-			{
-				return reliability[a]>reliability[b];
-			});
-
-			PolarDesign result;
-			for (int i=0;i<packetBits;++i)
-			{
-				result.positions[i]=order[i];
-			}
-
-			std::sort(result.positions.begin(),result.positions.end());
-			for (const int position:result.positions)
-			{
-				result.information[position] = true;
-			}
-			return result;
-		}();
-		return design;
-	}
-
-    /*
-    ** Lists remaining positions
-    */
-	const std::array<int,codedBits> &polarTransmitPositions()
-	{
-		static const auto positions = []
-		{
-			std::array<int,codedBits> result{};
-			int at = 0;
-			for (int i=0;i<polarLength;++i)
-			{
-				if (!punctured(i))
+				constexpr int checkCount = codedBits - packetBits;
+				LegacyRandom random(2024 + packetBits);
+				std::vector<std::vector<int>> rows(checkCount);
+				for (int j = 0; j < checkCount; ++j)
 				{
-					result[at++] = i;
+					rows[j].push_back(packetBits + j);
+					if (j > 0) rows[j].push_back(packetBits + j - 1);
 				}
-			}
-			return result;
-		}();
-		return positions;
-	}
 
-    /*
-    ** Apply the Polar encoder’s XOR butterfly transform
-    */
-	void polarTransform(std::span<std::uint8_t> bits)
-	{
-		for (std::size_t width=1;width<bits.size();width*=2)
-		{
-			for (std::size_t base=0;base<bits.size();base+=2*width)
-			{
-				for (std::size_t i=0;i<width;++i)
+				std::vector<int> degree(checkCount, 0);
+				std::set<int> usedPairs;
+				const auto pairKey = [](int a, int b)
 				{
-					bits[base+i]^=bits[base+width+i];
-				}
-			}
-		}
-	}
+					return a * checkCount + b;
+				};
 
-    /*
-    ** Places packet bits in positions, transforms, punctures and interleave result
-    */
-	std::array<int,codedBits> encodePolarCodeword(Packet packet)
-	{
-		std::array<std::uint8_t,polarLength> u{};
-		const auto word = encodePacket(packet);
-		const auto &design = polarDesign();
-
-		for (int i=0;i<packetBits;++i)
-		{
-			u[design.positions[i]] = static_cast<std::uint8_t>((word>>(62-i))&1);
-		}
-
-		auto encoded = u;
-		polarTransform(encoded);
-		std::array<int,codedBits> frame{};
-		const auto &positions = polarTransmitPositions();
-
-		for (int i=0;i<codedBits;++i)
-		{
-			frame[i*5%codedBits] = encoded[positions[i]];
-		}
-		return frame;
-	}
-
-    /*
-    ** Combine two log-likelihood values for Polar decoding
-    */
-	double polarF(double a,double b)
-	{
-		const double product = std::tanh(a/2)*std::tanh(b/2);
-		return 2*std::atanh(std::clamp(product,-1+1e-15,1-1e-15));
-	}
-
-    /*
-    ** Cecursively calculate soft evidence for the next bit, using earlier bit decision
-    */
-	double syntheticLlr(std::span<const double> alpha,std::span<const std::uint8_t> prefix,int index)
-	{
-		if (alpha.size() == 1)
-		{
-			return alpha.front();
-		}
-		const auto half = alpha.size()/2;
-
-		if (std::size_t(index) < half)
-		{
-			std::array<double,polarLength> left{};
-			for (std::size_t i=0;i<half;++i)
-			{
-				left[i]=polarF(alpha[i],alpha[half+i]);
-			}
-			return syntheticLlr(std::span<const double>(left.data(),half),prefix.first(index),index);
-		}
-		std::array<std::uint8_t,polarLength> partial{};
-		std::copy_n(prefix.begin(),half,partial.begin());
-		polarTransform(std::span<std::uint8_t>(partial.data(),half));
-		std::array<double,polarLength> right{};
-
-		for (std::size_t i=0;i<half;++i)
-		{
-			right[i]=alpha[half+i]+(partial[i]?-alpha[i]:alpha[i]);
-		}
-		return syntheticLlr(std::span<const double>(right.data(),half),prefix.subspan(half,std::size_t(index)-half),index-static_cast<int>(half));
-	}
-
-    /*
-    ** Store one candidate sequence and its accumulated likelihood metric
-    */
-	struct PolarPath
-	{
-		std::array<std::uint8_t,polarLength> bits{};
-		double metric{};
-	};
-
-    /*
-    ** Add penalty for choosing a bit given its soft evidence
-    */
-	double branchCost(double llr,std::uint8_t bit)
-	{
-		const double x = bit?llr:-llr;
-		return std::max(0.0,x)+std::log1p(std::exp(-std::abs(x)));
-	}
-
-    /*
-    ** List decoding: keep up to 16 candidate paths, ranked by metric, returns the first passing CRC
-    */
-	std::optional<Packet> decodePolarCodeword(std::span<const double,codedBits> input)
-	{
-		std::array<double,polarLength> channel{};
-		const auto &positions = polarTransmitPositions();
-
-		for (int i=0;i<codedBits;++i)
-		{
-			channel[positions[i]] = input[i*5%codedBits];
-		}
-
-		const auto &design = polarDesign();
-		std::vector<PolarPath> paths(1);
-
-		for (int bit=0;bit<polarLength;++bit)
-		{
-			std::vector<PolarPath> candidates;
-			candidates.reserve(paths.size()*(design.information[bit]?2:1));
-
-			for (const auto &path:paths)
-			{
-				const double llr = syntheticLlr(channel,std::span<const std::uint8_t>(path.bits.data(),bit),bit);
-				const int branches = design.information[bit]?2:1;
-				for (int value=0;value<branches;++value)
+				for (int column = 0; column < packetBits; ++column)
 				{
-					auto child = path;
-					child.bits[bit] = static_cast<std::uint8_t>(value);
-					child.metric += branchCost(llr,child.bits[bit]);
-					candidates.push_back(std::move(child));
+					std::array<int, 3> chosen{};
+					for (int attempt = 0;; ++attempt)
+					{
+						std::vector<int> keys(checkCount);
+						for (auto &key : keys)
+						{
+							key = random.next();
+						}
+						std::vector<int> order(checkCount);
+						std::iota(order.begin(), order.end(), 0);
+						std::stable_sort(order.begin(), order.end(), [&](int a, int b) { return keys[a] < keys[b]; });
+						order.resize(6);
+						std::stable_sort(order.begin(), order.end(), [&](int a, int b) { return degree[a] < degree[b]; });
+						order.resize(3);
+						std::sort(order.begin(), order.end());
+						std::copy_n(order.begin(), 3, chosen.begin());
+						if (attempt == 299 ||
+							(!usedPairs.contains(pairKey(chosen[0], chosen[1])) &&
+							!usedPairs.contains(pairKey(chosen[0], chosen[2])) &&
+							!usedPairs.contains(pairKey(chosen[1], chosen[2]))))
+						{
+							break;
+						}
+					}
+
+					usedPairs.insert(pairKey(chosen[0], chosen[1]));
+					usedPairs.insert(pairKey(chosen[0], chosen[2]));
+					usedPairs.insert(pairKey(chosen[1], chosen[2]));
+
+					for (int row : chosen)
+					{
+						rows[row].push_back(column);
+						++degree[row];
+					}
 				}
-			}
-			if (candidates.size()>polarListSize)
-			{
-				std::partial_sort(candidates.begin(),candidates.begin()+polarListSize,candidates.end(),
-					[](const PolarPath &a,const PolarPath &b){return a.metric<b.metric;});
-				candidates.resize(polarListSize);
-			}
-			paths = std::move(candidates);
+				return rows;
+			}();
+			return checks;
 		}
-		std::sort(paths.begin(),paths.end(),[](const PolarPath &a,const PolarPath &b){return a.metric<b.metric;});
-		for (const auto &path:paths)
+
+		/*
+		** Compute CRC from polynominal 0x1021 over the type and payload bits
+		*/
+		std::uint16_t crc16(std::uint64_t info)
 		{
-			std::uint64_t word = 0;
-			for (const int position:design.positions)
+			std::uint16_t crc = 0xffff;
+			for (int bit = payloadBits + 1; bit >= 0; --bit)
 			{
-				word = (word<<1)|path.bits[position];
+				const auto feedback = (crc >> 15) ^ ((info >> bit) & 1);
+				crc = static_cast<std::uint16_t>((crc << 1) ^ (feedback != 0 ? 0x1021 : 0));
 			}
-
-			if (const auto packet=decodePacket(word))
-			{
-				return packet;
-			}
+			return crc;
 		}
-		return std::nullopt;
-	}
 
-    /*
-    ** Convert speed to human readable name
-    */
+	/*
+	** Convert speed to human readable name
+	*/
 	std::string_view speedName(Speed speed)
 	{
 		constexpr std::array<std::string_view, 4> names
@@ -429,21 +133,21 @@ namespace Brutus
 		return names.at(static_cast<std::size_t>(speed));
 	}
 
-    /*
-    ** Convert frame type to human readable name
-    */
+	/*
+	** Convert frame type to human readable name
+	*/
 	std::string_view kindName(FrameType kind)
 	{
-		constexpr std::array<std::string_view, 10> names
+		constexpr std::array<std::string_view, 6> names
 		{
-			"CQ", "CALL_NOW", "QSY", "DONE", "CALL", "RPT", "R_RPT", "ID", "FRAGMENT", "Unknown"
+			"CQ", "CALL", "RPT", "R_RPT", "FRAGMENT", "Unknown"
 		};
 		return names.at(static_cast<std::size_t>(kind));
 	}
 
-    /*
-    ** Validate callsigns from one through nineteen characters
-    */
+	/*
+	** Validate callsigns from one through nineteen characters
+	*/
 	bool validCallsign(std::string_view call)
 	{
 		return !call.empty() && call.size() <= 19 && std::all_of(call.begin(), call.end(), [](char c)
@@ -453,9 +157,9 @@ namespace Brutus
 		});
 	}
 
-    /*
-    ** Encode valid callsign to base38 number
-    */
+	/*
+	** Encode valid callsign to base38 number
+	*/
 	std::uint64_t encodeCallsign(std::string_view call)
 	{
 		if (!validCallsign(call) || call.size() > 7) throw std::invalid_argument("Short callsign encoding supports 1-7 characters");
@@ -464,9 +168,9 @@ namespace Brutus
 		return value;
 	}
 
-    /*
-    ** Reverse base38 number to valid callsign
-    */
+	/*
+	** Reverse base38 number to valid callsign
+	*/
 	std::string decodeCallsign(std::uint64_t value)
 	{
 		return decodeCallsign(value, 7);
@@ -484,59 +188,48 @@ namespace Brutus
 		return call;
 	}
 
-    /*
-    ** Pack message type and payload with CRC appended
-    */
-	std::uint64_t encodePacket(Packet packet)
+	/*
+	** Pack message type and payload into the 62 information bits, rejecting values that do not fit
+	*/
+	std::uint64_t packetInfo(Packet packet)
 	{
 		if (packet.zeroPayloadBits < 0 || packet.zeroPayloadBits > maxZeroPayloadBits ||
 			packet.payload > (payloadMask >> packet.zeroPayloadBits) || static_cast<unsigned>(packet.type) > 3)
 		{
 			throw std::invalid_argument("Invalid Brutus packet");
 		}
-		const auto wirePayload = packet.payload << packet.zeroPayloadBits;
-		const auto info = (static_cast<std::uint64_t>(packet.type) << 45) | wirePayload;
-		return (info << 16) | crc16(info);
+		return (static_cast<std::uint64_t>(packet.type) << payloadBits) | (packet.payload << packet.zeroPayloadBits);
 	}
 
-    /*
-    ** Check top bit and CRC, return no packet if validation fails.
-    */
-	std::optional<Packet> decodePacket(std::uint64_t word, int zeroPayloadBits)
+	/*
+	** Make the 156-bit systematic LDPC codeword: 62 information bits, 16 CRC bits, then 78 parity bits
+	*/
+	std::vector<int> encodeCodeword(Packet packet)
 	{
-		if (zeroPayloadBits < 0 || zeroPayloadBits > maxZeroPayloadBits) return std::nullopt;
-		const auto info = word >> 16;
-		const auto wirePayload = info & payloadMask;
-		const auto lowMask = zeroPayloadBits == 0 ? 0ULL : ((1ULL << zeroPayloadBits) - 1);
-		if ((word >> 63) != 0 || static_cast<std::uint16_t>(word) != crc16(info) || (wirePayload & lowMask) != 0)
+		const auto info = packetInfo(packet);
+		std::vector<int> code(codedBits, 0);
+		for (int i = 0; i < infoBits; ++i)
 		{
-			return std::nullopt;
+			code[i] = static_cast<int>((info >> (infoBits - 1 - i)) & 1);
 		}
-		return Packet{static_cast<MessageType>(info >> 45), wirePayload >> zeroPayloadBits, zeroPayloadBits};
-	}
+		const auto crc = crc16(info);
+		for (int i = 0; i < 16; ++i)
+		{
+			code[infoBits + i] = (crc >> (15 - i)) & 1;
+		}
 
-    /*
-    ** Make 126-bit LDPC codeword, 63 packet bits with 63 parity bits.
-    */
-	std::array<int, codedBits> encodeLdpcRaw(Packet packet)
-	{
-		const auto word = encodePacket(packet);
-		std::array<int, codedBits> code{};
-		for (int i = 0; i < packetBits; ++i)
-		{
-			code[i] = static_cast<int>((word >> (62 - i)) & 1);
-		}
 		int parity = 0;
-		for (int row = 0; row < packetBits; ++row)
+		const auto &checks = ldpcChecks();
+		for (int j = 0; j < int(checks.size()); ++j)
 		{
-			for (int i : edges[row])
+			for (int v : checks[j])
 			{
-				if (i >= 0)
+				if (v < packetBits)
 				{
-					parity ^= code[i];
+					parity ^= code[v];
 				}
 			}
-			code[packetBits + row] = parity;
+			code[packetBits + j] = parity;
 		}
 		return code;
 	}
@@ -549,6 +242,9 @@ namespace Brutus
 		}
 	}
 
+	/*
+	** Codeword positions kept after shortening: the low zero-tail payload bits and their parity partners are omitted
+	*/
 	std::vector<int> retainedPositions(int zeroPayloadBits)
 	{
 		if (zeroPayloadBits < 0 || zeroPayloadBits > maxZeroPayloadBits) throw std::invalid_argument("Invalid shortening");
@@ -557,95 +253,64 @@ namespace Brutus
 		positions.reserve(2 * systematic);
 		for (int i = 0; i < packetBits; ++i)
 		{
-			if (i < 47 - zeroPayloadBits || i >= 47) positions.push_back(i);
+			if (i < infoBits - zeroPayloadBits || i >= infoBits) positions.push_back(i);
 		}
 		for (int j = 0; j < systematic; ++j) positions.push_back(packetBits + j * packetBits / systematic);
 		return positions;
 	}
 
+	/*
+	** Encode a packet into its shortened, interleaved on-air codeword (156 - 2z bits)
+	*/
 	std::vector<int> encodeVariableCodeword(Packet packet)
 	{
-		const auto raw = encodeLdpcRaw(packet);
+		const auto code = encodeCodeword(packet);
 		const auto positions = retainedPositions(packet.zeroPayloadBits);
-		const int stride = interleaveStride(static_cast<int>(positions.size()));
+		const int count = int(positions.size());
+		const int stride = interleaveStride(count);
 		std::vector<int> output(positions.size());
-		for (int i = 0; i < static_cast<int>(positions.size()); ++i) output[(i * stride) % positions.size()] = raw[positions[i]];
+		for (int i = 0; i < count; ++i) output[(i * stride) % count] = code[positions[i]];
 		return output;
 	}
 
-	std::array<int, shortCodedBits> encodeShortCodeword(Packet packet)
+	/*
+	** Soft min-sum decoding of a full codeword (positive means bit 0), up to 60 iterations; returns hard bits once all checks pass
+	*/
+	std::optional<std::vector<int>> decodeLdpc(const std::vector<double> &channel)
 	{
-		packet.zeroPayloadBits = 22;
-		const auto variable = encodeVariableCodeword(packet);
-		std::array<int, shortCodedBits> result{};
-		std::copy(variable.begin(), variable.end(), result.begin());
-		return result;
-	}
-
-    /*
-    ** Encode a full frame using the chosen Polar or LDPC scheme and interleave it
-    */
-	std::array<int, codedBits> encodeCodeword(Packet packet, FecScheme scheme)
-	{
-		if (scheme == FecScheme::polar)
+		const auto &checks = ldpcChecks();
+		std::vector<double> total = channel;
+		std::vector<int> hard(codedBits);
+		std::vector<std::vector<double>> messages(checks.size());
+		for (std::size_t c = 0; c < checks.size(); ++c)
 		{
-			return encodePolarCodeword(packet);
+			messages[c].assign(checks[c].size(), 0.0);
 		}
-		const auto code = encodeLdpcRaw(packet);
-		std::array<int, codedBits> frame{};
-		for (int i = 0; i < codedBits; ++i)
-		{
-			frame[i * 5 % codedBits] = code[i];
-		}
-		return frame;
-	}
 
-    /*
-    ** Runs soft-input min-sum decoding process (up to 60 iterations), then validate CRC
-    */
-	std::optional<Packet> decodeLdpcChannel(std::span<const double, codedBits> input, int zeroPayloadBits = 0)
-	{
-		std::array<double, codedBits> channel{}, total{};
-		std::copy(input.begin(), input.end(), channel.begin());
-		total = channel;
-
-		std::array<int, codedBits> hard{};
-		std::array<std::array<double, 6>, packetBits> messages{};
-
-		for (int iteration = 0; iteration <= 60; ++iteration)
+		for (int iteration = 0;; ++iteration)
 		{
 			for (int i = 0; i < codedBits; ++i)
 			{
 				hard[i] = total[i] < 0;
 			}
-			const bool good = std::all_of(checks.begin(), checks.end(), [&](const Check &c)
+			const bool good = std::all_of(checks.begin(), checks.end(), [&](const std::vector<int> &check)
 			{
 				int parity = 0;
-				for (int i = 0; i < c.count; ++i) parity ^= hard[c.indices[i]];
+				for (int v : check) parity ^= hard[v];
 				return parity == 0;
 			});
-			if (good)
+			if (good) return hard;
+			if (iteration == 60) return std::nullopt;
+
+			for (std::size_t c = 0; c < checks.size(); ++c)
 			{
-				std::uint64_t word = 0;
-				for (int i = 0; i < packetBits; ++i)
-				{
-					word = (word << 1) | static_cast<unsigned>(hard[i]);
-				}
-				return decodePacket(word, zeroPayloadBits);
-			}
-			if (iteration == 60)
-			{
-				break;
-			}
-			for (int row = 0; row < packetBits; ++row)
-			{
-				const auto &c = checks[row];
-				auto &cv = messages[row];
+				const auto &variables = checks[c];
+				auto &cv = messages[c];
 				double least = std::numeric_limits<double>::max(), second = least;
 				int at = -1, sign = 1;
-				for (int i = 0; i < c.count; ++i)
+				for (std::size_t i = 0; i < variables.size(); ++i)
 				{
-					const double ext = total[c.indices[i]] - cv[i], magnitude = std::abs(ext);
+					const double ext = total[variables[i]] - cv[i], magnitude = std::abs(ext);
 					if (ext < 0)
 					{
 						sign = -sign;
@@ -654,179 +319,144 @@ namespace Brutus
 					{
 						second = least;
 						least = magnitude;
-						at = i;
+						at = int(i);
 					}
 					else
 					{
 						second = std::min(second, magnitude);
 					}
 				}
-				for (int i = 0; i < c.count; ++i)
+				for (std::size_t i = 0; i < variables.size(); ++i)
 				{
-					cv[i] = (total[c.indices[i]] - cv[i] < 0 ? -sign : sign) * 0.8 * (i == at ? second : least);
+					cv[i] = (total[variables[i]] - cv[i] < 0 ? -sign : sign) * 0.8 * (int(i) == at ? second : least);
 				}
 			}
+
 			total = channel;
-			for (int row = 0; row < packetBits; ++row)
+			for (std::size_t c = 0; c < checks.size(); ++c)
 			{
-				for (int i = 0; i < checks[row].count; ++i)
+				for (std::size_t i = 0; i < checks[c].size(); ++i)
 				{
-					total[checks[row].indices[i]] += messages[row][i];
+					total[checks[c][i]] += messages[c][i];
 				}
 			}
 		}
-		return std::nullopt;
 	}
 
-    /*
-    ** Reverse encodeCodeword path
-    */
-	std::optional<Packet> decodeCodeword(std::span<const double, codedBits> input, FecScheme scheme)
-	{
-		if (scheme == FecScheme::polar)
-		{
-			return decodePolarCodeword(input);
-		}
-
-		std::array<double, codedBits> channel{};
-		for (int i = 0; i < codedBits; ++i)
-		{
-			channel[i] = input[i * 5 % codedBits];
-		}
-		return decodeLdpcChannel(channel);
-	}
-
-    /*
-    ** Reconstruct shortened bits and decode a variable-length LDPC frame
-    */
+	/*
+	** Reconstruct the known-zero tail, decode, then validate CRC and the zero tail before returning the logical packet
+	*/
 	std::optional<Packet> decodeVariableCodeword(std::span<const double> input, int zeroPayloadBits)
 	{
 		const auto positions = retainedPositions(zeroPayloadBits);
 		if (input.size() != positions.size()) return std::nullopt;
-		std::array<double, codedBits> channel{};
-		for (int i = 47 - zeroPayloadBits; i <= 46; ++i) channel[i] = 30;
-		const int stride = interleaveStride(static_cast<int>(positions.size()));
-		for (int i = 0; i < static_cast<int>(positions.size()); ++i) channel[positions[i]] = input[(i * stride) % positions.size()];
-		return decodeLdpcChannel(channel, zeroPayloadBits);
+		std::vector<double> channel(codedBits, 0.0);
+		for (int i = infoBits - zeroPayloadBits; i < infoBits; ++i) channel[i] = 30;
+		const int count = int(positions.size());
+		const int stride = interleaveStride(count);
+		for (int i = 0; i < count; ++i) channel[positions[i]] = input[(i * stride) % count];
+
+		const auto hard = decodeLdpc(channel);
+		if (!hard) return std::nullopt;
+
+		std::uint64_t info = 0;
+		for (int i = 0; i < infoBits; ++i) info = (info << 1) | static_cast<unsigned>((*hard)[i]);
+		std::uint16_t crc = 0;
+		for (int i = infoBits; i < packetBits; ++i) crc = static_cast<std::uint16_t>((crc << 1) | (*hard)[i]);
+
+		const std::uint64_t wirePayload = info & payloadMask;
+		const std::uint64_t lowMask = (1ULL << zeroPayloadBits) - 1;
+		if (crc != crc16(info) || (wirePayload & lowMask) != 0) return std::nullopt;
+		return Packet{static_cast<MessageType>(info >> payloadBits), wirePayload >> zeroPayloadBits, zeroPayloadBits};
 	}
 
-	std::optional<Packet> decodeShortCodeword(std::span<const double, shortCodedBits> input)
-	{
-		return decodeVariableCodeword(input, 22);
-	}
 
-    /*
-    ** Try both full-frame schemes and choose which one to decode
-    */
-	std::optional<Packet> decodeAnyCodeword(std::span<const double,codedBits> input)
-	{
-		const auto polar = decodeCodeword(input,FecScheme::polar);
-		const auto ldpc = decodeCodeword(input,FecScheme::ldpc);
-		if (!polar)
-		{
-			return ldpc;
-		}
-		if (!ldpc)
-		{
-			return polar;
-		}
-		const auto likelihood = [&](Packet packet,FecScheme scheme)
-		{
-			const auto encoded = encodeCodeword(packet,scheme);
-			double metric = 0;
-			for (int i=0;i<codedBits;++i)
-			{
-				metric += branchCost(input[i],static_cast<std::uint8_t>(encoded[i]));
-			}
-			return metric;
-		};
-		return likelihood(*polar,FecScheme::polar)<=likelihood(*ldpc,FecScheme::ldpc)?polar:ldpc;
-	}
-
-    /*
-    ** Map packet type and and control subtype for FrameType
-    */
+	/*
+	** Map packet type and zero-tail length to a v6 frame kind (CQ, CALL, fragment, RPT, RPT+73 pair or 73 acknowledgement)
+	*/
 	FrameType Frame::kind() const
 	{
 		const auto payload = packet.payload;
-		if (packet.zeroPayloadBits < 0 || packet.zeroPayloadBits > maxZeroPayloadBits) return FrameType::unknown;
+		const int z = packet.zeroPayloadBits;
+		if (z < 0 || z > maxZeroPayloadBits) return FrameType::unknown;
 		switch (packet.type)
 		{
 			case MessageType::call:
-				if (packet.zeroPayloadBits == 4 && ((payload >> 7) & 1) != 0)
-					return ((payload >> 8) & 31) >= 8 && ((payload >> 8) & 31) <= 19 ? FrameType::call : FrameType::unknown;
-				if (((payload >> 7) & 1) != 0) return FrameType::unknown;
+			{
+				if (z == extendedCallZeroBits)
 				{
-					const int n = base38LengthForBits(45 - packet.zeroPayloadBits - 8);
-					return n && (payload >> 8) < base38Limit(n) ? FrameType::call : FrameType::unknown;
+					const auto length = (payload >> 8) & 31;
+					return ((payload >> 7) & 1) != 0 && length >= 8 && length <= 19 ? FrameType::call : FrameType::unknown;
 				}
-			case MessageType::report:
-				return packet.zeroPayloadBits == 21 ? FrameType::report : FrameType::unknown;
-			case MessageType::rogerReport:
-				return packet.zeroPayloadBits == 2 || packet.zeroPayloadBits == 0 ? FrameType::rogerReport : FrameType::unknown;
-			case MessageType::control:
-				if (packet.zeroPayloadBits == 0 || packet.zeroPayloadBits == 5 || packet.zeroPayloadBits == 10 || packet.zeroPayloadBits == 16 || packet.zeroPayloadBits == 21 || packet.zeroPayloadBits == 26 || packet.zeroPayloadBits == 31)
-				{
-					const int n = base38LengthForBits(45 - packet.zeroPayloadBits - 8);
-					const auto subtype = int(payload & 7);
-					return n && (subtype == 6 || subtype == 7 || (packet.zeroPayloadBits != 0 && subtype == 0)) && (payload >> 8) < base38Limit(n) ? FrameType::fragment : FrameType::unknown;
-				}
-				if (((payload >> 2) & 7) == 1)
-				{
-					const int n = base38LengthForBits(45 - packet.zeroPayloadBits - 7);
-					const auto slot = payload >> 7;
-					if (packet.zeroPayloadBits == 1 && slot >= base38Limit(7))
-					{
-						const auto callSlot = slot - base38Limit(7);
-						return slot < 2 * base38Limit(7) && (callSlot >> 5) <= 0xfffffff && (callSlot & 31) >= 8 && (callSlot & 31) <= 19 ? FrameType::cq : FrameType::unknown;
-					}
-					return n && slot < base38Limit(n) ? FrameType::cq : FrameType::unknown;
-				}
-				switch ((payload >> 2) & 7) {
-					case 2: return packet.zeroPayloadBits == 0 ? FrameType::callNow : FrameType::unknown;
-					case 3: return packet.zeroPayloadBits == 0 ? FrameType::qsy : FrameType::unknown;
-					case 4: return packet.zeroPayloadBits == 0 ? FrameType::done : FrameType::unknown;
-					case 5: return packet.zeroPayloadBits == 0 ? FrameType::id : FrameType::unknown;
-				}
+				const int n = base38LengthForBits(payloadBits - z - 8);
+				return n && ((payload >> 7) & 1) == 0 && (payload >> 8) < base38Limit(n) ? FrameType::call : FrameType::unknown;
 			}
+			case MessageType::report:
+				return z == reportZeroBits ? FrameType::report : FrameType::unknown;
+			case MessageType::rogerReport:
+				return z == pairZeroBits || z == ackZeroBits ? FrameType::rogerReport : FrameType::unknown;
+			case MessageType::control:
+			{
+				const int fragmentLength = base38LengthForBits(payloadBits - z - 8);
+				const auto subtype = payload & 7;
+				if (fragmentLength && (subtype == 6 || subtype == 7 || subtype == 0) && (payload >> 8) < base38Limit(fragmentLength))
+				{
+					return FrameType::fragment;
+				}
+				if (((payload >> 2) & 7) != 1) return FrameType::unknown;
+				const auto slot = payload >> 7;
+				if (z == callsignDescriptorZeroBits && slot >= base38Limit(7))
+				{
+					const auto callSlot = slot - base38Limit(7);
+					return slot < 2 * base38Limit(7) && (callSlot >> 5) <= 0xfffffff && (callSlot & 31) >= 8 && (callSlot & 31) <= 19 ? FrameType::cq : FrameType::unknown;
+				}
+				const int n = base38LengthForBits(payloadBits - z - 7);
+				return n && slot < base38Limit(n) ? FrameType::cq : FrameType::unknown;
+			}
+		}
 		return FrameType::unknown;
 	}
 
-    /*
-    ** Extract callsign from CQ, CALL, or ID frames. For other types return empty string.
-    */
+	/*
+	** Extract callsign from a CQ or CALL frame; fragmented callsigns are filled in by the channel
+	*/
 	std::string Frame::callsign() const
 	{
-		const auto frameKind = kind();
 		if (!reconstructedCallsign.empty()) return reconstructedCallsign;
+		const auto frameKind = kind();
 		if (frameKind == FrameType::call)
 		{
-			if (packet.zeroPayloadBits == 4) return {};
-			const int n = base38LengthForBits(45 - packet.zeroPayloadBits - 8);
+			if (packet.zeroPayloadBits == extendedCallZeroBits) return {};
+			const int n = base38LengthForBits(payloadBits - packet.zeroPayloadBits - 8);
 			return n ? decodeCallsign(packet.payload >> 8, n) : std::string{};
 		}
 		if (frameKind == FrameType::cq)
 		{
 			const auto code = packet.payload >> 7;
-			if (packet.zeroPayloadBits == 1 && code >= base38Limit(7)) return {};
-			const int n = base38LengthForBits(45 - packet.zeroPayloadBits - 7);
+			if (packet.zeroPayloadBits == callsignDescriptorZeroBits && code >= base38Limit(7)) return {};
+			const int n = base38LengthForBits(payloadBits - packet.zeroPayloadBits - 7);
 			return n ? decodeCallsign(code, n) : std::string{};
 		}
-		if (frameKind == FrameType::id) return decodeCallsign((((packet.payload >> 5) & 0xFFFFFFFFFULL) << 2) | (packet.payload & 3));
 		return {};
 	}
 
-    /*
-    ** Identify RR on payloads marked 73
-    */
+	/*
+	** Identify RPT+73 acknowledgements (payload bit 0 set)
+	*/
 	bool Frame::isSignoff() const
 	{
 		return kind() == FrameType::rogerReport && (packet.payload & 1ULL) != 0;
 	}
 
-    /*
-    ** Build raised-cosine pulse-shaping coefficients for one symbol
-    */
+	int Frame::airZeroPayloadBits() const
+	{
+		return packet.zeroPayloadBits - (locator ? locatorBits : 0);
+	}
+
+
+	/*
+	** Build raised-cosine pulse-shaping coefficients for one symbol
+	*/
 	std::vector<double> detail::pulse(int sps)
 	{
 		const int half = 4 * sps;
@@ -844,25 +474,22 @@ namespace Brutus
 		return result;
 	}
 
-    /*
-    ** Convert packet into modulated audio for transmission
-    */
-	std::vector<float> modulate(Packet packet, Speed speed, double centerHz, double phase, double amplitude, FecScheme scheme)
+	/*
+	** Convert packet into modulated audio for transmission
+	*/
+	std::vector<float> modulate(Packet packet, Speed speed, double centerHz, double phase, double amplitude)
 	{
 		const int z = packet.zeroPayloadBits;
 		const int n = transmittedBits(z);
 		const int sps = symbolSamples(speed), count = frameSamples(speed, z), symbolCount = dataSymbols(z);
-		std::vector<int> encoded;
-		if (z > 0) encoded = encodeVariableCodeword(packet);
-		else
-		{
-			const auto full = encodeCodeword(packet, scheme);
-			encoded.assign(full.begin(), full.end());
-		}
+		const auto encoded = encodeVariableCodeword(packet);
 
 		std::array<int, symbols> signs{};
 		std::copy(preamble.begin(), preamble.end(), signs.begin());
-		for (int p = 0; p < pilotCount; ++p) signs[preambleLength + (p + 1) * n / pilotCount + p] = pilots[p];
+		for (int p = 0; p < pilotCount; ++p)
+		{
+			signs[preambleLength + (p + 1) * n / pilotCount + p] = pilots[p];
+		}
 
 		int bit = 0;
 		int pilot = 0;
@@ -908,3 +535,4 @@ namespace Brutus
 		return audio;
 	}
 }
+
