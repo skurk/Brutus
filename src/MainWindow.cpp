@@ -1482,14 +1482,16 @@ namespace Brutus
 				settings_.setValue("dialKhz", dial_->text());
 				if(radio_)
 				{
-					if((transmitter_.busy() || rig_.busy()))
+
+					if(!sim_)
 					{
-						if(!sim_)
+						if((transmitter_.busy() || rig_.busy()))
 						{
 							status_->setText("Wait until transmission is idle before retuning.");
 							return;
 						}
 					}
+
 					rig_.request(quint16(port_->value()), hz, [this](qint64 actual, QString error)
 					{
 						if(!error.isEmpty())
@@ -1942,11 +1944,16 @@ namespace Brutus
 
 		connect(callCq_, &QPushButton::clicked, this, [this]
 		{
+
 			if(transmitter_.busy() || work_.valid())
 			{
-				status_->setText("Wait until the current transmission finishes before changing mode.");
-				return;
+				if(!sim_)
+				{
+					status_->setText("Wait until the current transmission finishes before changing mode.");
+					return;
+				}
 			}
+
 			const bool wasLive = bool(radio_);
 			const int next = role_->currentIndex() == 0 ? 1 : 0;
 			stop();
