@@ -12,12 +12,13 @@ It was originally intended for DXpeditions, but works just as well as an alterna
 - CQs auto-adjusts RX window to reduce bandwidth usage. Updated window size is announced in every CQ
 - CQs work QSOs in batches sequentally. Optional parallel QSOs possible, applied on good signals within the same 500Hz window
 - S&P callers can queue and work CQs sequentally
+- Optional locator exchange
 - Embedded simulator included, with generated RF noise (QRM, QSB, QRN, etc) plus fake callers
 - Uses a custom tailored, highly efficient protocol over BPSK. Designed for short and efficient contacts
 - Written in C++ with Qt, runs on any supported platform
 
 ## AI Transparency
-Artificial intelligence was used to assist the implementation of the modulation source, as well as transforming the protocol to code.
+Artificial intelligence was used to assist the implementation of modulation, as well as transforming protocol into code.
 
 ## Author
 73 de LB5SH Stian
