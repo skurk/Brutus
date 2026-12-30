@@ -1,5 +1,8 @@
 #include <QDebug>
+#include <QApplication>
+#include <QBuffer>
 #include <QCloseEvent>
+#include <QJsonArray>
 #include <QAudioDevice>
 #include <QAudioSink>
 #include <QCheckBox>
@@ -123,6 +126,71 @@ namespace Brutus
 			}
 			const bool square = grid[0] >= 'A' && grid[0] <= 'R' && grid[1] >= 'A' && grid[1] <= 'R' && grid[2].isDigit() && grid[3].isDigit();
 			return square && (grid.size() == 4 || (grid[4] >= 'A' && grid[4] <= 'X' && grid[5] >= 'A' && grid[5] <= 'X'));
+		}
+	}
+	namespace
+	{
+		QJsonObject remoteOptions(const QComboBox *box)
+		{
+			QJsonArray options;
+			for (int i = 0; i < box->count(); ++i)
+			{
+				options.append(box->itemText(i));
+			}
+			QJsonObject object;
+			object.insert(QStringLiteral("options"), options);
+			object.insert(QStringLiteral("selected"), box->currentIndex());
+			object.insert(QStringLiteral("enabled"), box->isEnabled());
+			return object;
+		}
+
+		QJsonObject remoteTable(const QTableWidget *table, bool queueable)
+		{
+			QJsonArray columns;
+			for (int c = 0; c < table->columnCount(); ++c)
+			{
+				if (!table->isColumnHidden(c))
+				{
+					columns.append(table->model()->headerData(c, Qt::Horizontal).toString());
+				}
+			}
+
+			QJsonArray rows;
+			for (int r = 0; r < table->rowCount(); ++r)
+			{
+				QJsonArray cells;
+				for (int c = 0; c < table->columnCount(); ++c)
+				{
+					if (!table->isColumnHidden(c))
+					{
+						const auto *item = table->item(r, c);
+						cells.append(item ? item->text() : QString());
+					}
+				}
+
+				const auto *first = table->item(r, 0);
+				QJsonValue key;
+				if (queueable && first && first->data(Qt::UserRole).toUInt() != 0)
+				{
+					key = first->text();
+				}
+				QJsonValue background;
+				if (first && first->background().style() != Qt::NoBrush)
+				{
+					background = first->background().color().name();
+				}
+
+				QJsonObject row;
+				row.insert(QStringLiteral("key"), key);
+				row.insert(QStringLiteral("cells"), cells);
+				row.insert(QStringLiteral("background"), background);
+				rows.append(row);
+			}
+
+			QJsonObject object;
+			object.insert(QStringLiteral("columns"), columns);
+			object.insert(QStringLiteral("rows"), rows);
+			return object;
 		}
 	}
 
@@ -1221,10 +1289,221 @@ namespace Brutus
 			return;
 		}
 
+		remote_.stop();
 		settings_.setValue("window/geometry", saveGeometry());
 		QMainWindow::closeEvent(event);
 	}
 
+
+	void MainWindow::applyWebServer()
+	{
+		remote_.stop();
+		if (!webEnabled_->isChecked())
+		{
+			return;
+		}
+		QString error;
+		if (remote_.start(quint16(webPort_->value()), &error))
+		{
+			status_->setText(QString("Web server listening on port %1.").arg(webPort_->value()));
+		}
+		else
+		{
+			status_->setText(QString("Web server could not use port %1: %2").arg(webPort_->value()).arg(error));
+		}
+	}
+
+	QByteArray MainWindow::remoteWaterfallPng()
+	{
+		QByteArray png;
+		QBuffer buffer(&png);
+		buffer.open(QIODevice::WriteOnly);
+		waterfall_->grab().toImage().save(&buffer, "PNG");
+		return png;
+	}
+
+	QJsonObject MainWindow::remoteState()
+	{
+		const bool active = sessionActive();
+		const bool radio = bool(radio_);
+		const QColor back = radio ? QColor(227,244,247) : active ? QColor(220,246,231) : QColor(245,247,249);
+		const QColor fore = radio ? QColor(34,104,128) : active ? QColor(24,121,70) : QColor(112,123,137);
+
+		QJsonObject session;
+		session.insert(QStringLiteral("text"), sessionState_->text());
+		session.insert(QStringLiteral("background"), back.name());
+		session.insert(QStringLiteral("foreground"), fore.name());
+
+		const auto elapsed = elapsed_->isHidden() ? QString() : elapsed_->text();
+
+		QJsonObject callCq;
+		callCq.insert(QStringLiteral("text"), callCq_->text());
+		callCq.insert(QStringLiteral("enabled"), callCq_->isEnabled());
+		callCq.insert(QStringLiteral("background"), QString(callCq_->isEnabled() ? "#1c65e1" : "#c0cfe6"));
+
+		QJsonObject simulator;
+		simulator.insert(QStringLiteral("text"), start_->text());
+		simulator.insert(QStringLiteral("enabled"), start_->isEnabled());
+		simulator.insert(QStringLiteral("active"), bool(sim_));
+
+		// While connected, radioStart_ is disabled; the Stop button performs the disconnect.
+		QJsonObject radioButton;
+		radioButton.insert(QStringLiteral("text"), QString(radio ? "Disconnect radio" : "Connect radio"));
+		radioButton.insert(QStringLiteral("enabled"), radio ? stop_->isEnabled() : radioStart_->isEnabled());
+
+		QJsonObject frequency;
+		frequency.insert(QStringLiteral("text"), dial_->text());
+		frequency.insert(QStringLiteral("enabled"), dial_->isEnabled());
+		frequency.insert(QStringLiteral("readOnly"), dial_->isReadOnly() || rig_.busy());
+
+		QJsonObject state;
+		state.insert(QStringLiteral("status"), status_->text());
+		state.insert(QStringLiteral("session"), session);
+		state.insert(QStringLiteral("elapsed"), elapsed.isEmpty() ? QJsonValue() : QJsonValue(elapsed));
+		state.insert(QStringLiteral("callCq"), callCq);
+		state.insert(QStringLiteral("simulator"), simulator);
+		state.insert(QStringLiteral("radio"), radioButton);
+		state.insert(QStringLiteral("initialSpeed"), remoteOptions(preferred_));
+		state.insert(QStringLiteral("preset"), remoteOptions(preset_));
+		state.insert(QStringLiteral("frequency"), frequency);
+		state.insert(QStringLiteral("cq"), remoteTable(cq_, active));
+		state.insert(QStringLiteral("qso"), remoteTable(qso_, false));
+		QJsonObject panels;
+		panels.insert(QStringLiteral("rig"), remotePanel(QStringLiteral("rig")));
+		panels.insert(QStringLiteral("audio"), remotePanel(QStringLiteral("audio")));
+		panels.insert(QStringLiteral("settings"), remotePanel(QStringLiteral("settings")));
+		state.insert(QStringLiteral("panels"), panels);
+		state.insert(QStringLiteral("log"), remoteLog());
+		return state;
+	}
+
+	RemoteWebServer::CommandResult MainWindow::remoteCommand(const QString &command, const QJsonValue &value)
+	{
+		const auto reject = [this]
+		{
+			return RemoteWebServer::CommandResult{false, status_->text()};
+		};
+
+		if (QApplication::activeModalWidget())
+		{
+			return reject();
+		}
+
+		if (command == "callCq")
+		{
+			if (!callCq_->isEnabled() || transmitter_.busy() || work_.valid())
+			{
+				return reject();
+			}
+			callCq_->click();
+			return {true, status_->text()};
+		}
+
+		if (command == "simulator")
+		{
+			if (!start_->isEnabled())
+			{
+				return reject();
+			}
+			const bool starting = !sim_;
+			start_->click();
+			return {bool(sim_) == starting, status_->text()};
+		}
+
+		if (command == "radio")
+		{
+			if (radio_)
+			{
+				if (!stop_->isEnabled())
+				{
+					return reject();
+				}
+				stop_->click();
+				return {!radio_, status_->text()};
+			}
+			if (!radioStart_->isEnabled())
+			{
+				return reject();
+			}
+			radioStart_->click();
+			return {true, status_->text()};
+		}
+
+		if (command == "initialSpeed" || command == "preset")
+		{
+			QComboBox *box = command == "preset" ? preset_ : preferred_;
+			const int index = value.toInt(-1);
+			if (!value.isDouble() || index < 0 || index >= box->count())
+			{
+				return {false, QStringLiteral("Choose one of the listed options.")};
+			}
+			if (!box->isEnabled())
+			{
+				return reject();
+			}
+			box->setCurrentIndex(index);
+			return {true, QString(command == "preset" ? "Band preset: " : "Initial speed: ") + box->currentText()};
+		}
+
+		if (command == "frequency")
+		{
+			if (!value.isString())
+			{
+				return {false, QStringLiteral("Frequency must be a string in kHz.")};
+			}
+			if (!dial_->isEnabled() || dial_->isReadOnly() || rig_.busy())
+			{
+				return reject();
+			}
+			const auto text = value.toString();
+			dial_->setText(text);
+			emit dial_->textEdited(text);
+			emit dial_->editingFinished();
+			return {bool(dialFrequencyHz()), status_->text()};
+		}
+
+		if (command == "queue")
+		{
+			if (!value.isString())
+			{
+				return {false, QStringLiteral("Callsign must be a string.")};
+			}
+			if (!sim_ && !radio_)
+			{
+				return reject();
+			}
+			const auto call = value.toString();
+			for (int row = 0; row < cq_->rowCount(); ++row)
+			{
+				const auto *item = cq_->item(row, 0);
+				if (item && item->text() == call && item->data(Qt::UserRole).toUInt() != 0)
+				{
+					// Emits the signal a double-click produces, so the existing queueing handler runs unchanged.
+					emit cq_->cellDoubleClicked(row, 0);
+					return {true, status_->text()};
+				}
+			}
+			return {false, QStringLiteral("That caller is no longer in the CQ list.")};
+		}
+
+		if (command == "set")
+		{
+			return remoteSet(value.toObject());
+		}
+
+		if (command == "click")
+		{
+			return remoteClick(value.toObject());
+		}
+
+		// The Rig tab asks for this when it is selected; the Qt window keeps its own tab, so there is nothing to do.
+		if (command == "openRig")
+		{
+			return {true, status_->text()};
+		}
+
+		return {false, QStringLiteral("Unknown command: ") + command};
+	}
 
 	MainWindow::MainWindow()
 	{
@@ -1453,7 +1732,7 @@ namespace Brutus
 		statusBar->addWidget(elapsed_);
 		elapsed_->hide();
 		op->addLayout(statusBar);
-		status_->setFrameStyle(QFrame::StyledPanel);
+		status_->setFrameStyle(QFrame::StyledPanel|QFrame::Plain);
 		status_->setContentsMargins(4, 3, 4, 3);
 		op->addWidget(status_);
 		op->addWidget(listen_);
@@ -1482,16 +1761,14 @@ namespace Brutus
 				settings_.setValue("dialKhz", dial_->text());
 				if(radio_)
 				{
-
-					if(!sim_)
+					if((transmitter_.busy() || rig_.busy()))
 					{
-						if((transmitter_.busy() || rig_.busy()))
+						if(!sim_)
 						{
 							status_->setText("Wait until transmission is idle before retuning.");
 							return;
 						}
 					}
-
 					rig_.request(quint16(port_->value()), hz, [this](qint64 actual, QString error)
 					{
 						if(!error.isEmpty())
@@ -1606,6 +1883,13 @@ namespace Brutus
 				spin(subGBlo, "CQ timeout (s)", invitationSeconds_, 30, 180, settings_.value("invitationSeconds", 30).toInt());
 
 		form->addRow(subGB);
+
+		auto *remoteGB = new QGroupBox("Remote control");
+		auto *remoteLayout = new QFormLayout(remoteGB);
+		webEnabled_->setChecked(settings_.value("web/enabled", false).toBool());
+		remoteLayout->addRow(webEnabled_);
+		spin(remoteLayout, "Web server port", webPort_, 1024, 65535, settings_.value("web/port", 8080).toInt());
+		form->addRow(remoteGB);
 
 
 //		spin(form, "Fake callers", callers_, 1, 100, 40);
@@ -1783,6 +2067,7 @@ namespace Brutus
 		config->setPlaceholderText("Optional Hamlib settings, e.g. data_bits=8,stop_bits=1");
 		rf->addRow("Serial configuration", config);
 		auto *manage = new QPushButton("Start and test rigctld");
+		manage->setObjectName(QStringLiteral("managedRigctld"));
 		rf->addRow(manage);
 
 		connect(manage, &QPushButton::clicked, this, [this, manage, program, model, serial, baud, config, rigStatus]
@@ -1944,21 +2229,15 @@ namespace Brutus
 
 		connect(callCq_, &QPushButton::clicked, this, [this]
 		{
-
 			if(transmitter_.busy() || work_.valid())
 			{
-				if(!sim_)
-				{
-					status_->setText("Wait until the current transmission finishes before changing mode.");
-					return;
-				}
+				status_->setText("Wait until the current transmission finishes before changing mode.");
+				return;
 			}
-
 			const bool wasLive = bool(radio_);
 			const int next = role_->currentIndex() == 0 ? 1 : 0;
 			stop();
 			role_->setCurrentIndex(next);
-
 			if(wasLive)
 			{
 				beginInput(true, true);
@@ -2020,6 +2299,25 @@ namespace Brutus
 		{
 			settings_.setValue("queueSize", value);
 		});
+
+		connect(webEnabled_, &QCheckBox::toggled, this, [this](bool checked)
+		{
+			settings_.setValue("web/enabled", checked);
+			applyWebServer();
+		});
+		connect(webPort_, qOverload<int>(&QSpinBox::valueChanged), this, [this](int port)
+		{
+			settings_.setValue("web/port", port);
+			applyWebServer();
+		});
+
+		remote_.setHandlers(
+			[this] { return remoteState(); },
+			[this] { return remoteWaterfallPng(); },
+			[this] { return remoteWaterfallJpeg(); },
+			[this](qint64 since) { return remoteRows(since); },
+			[this](const QString &command, const QJsonValue &value) { return remoteCommand(command, value); });
+		applyWebServer();
 
 		updateControls();
 		stop_->setEnabled(false);
@@ -2139,17 +2437,12 @@ namespace Brutus
 				}
 			}
 		}
-
-		const auto grid = Misc::encodeLocator("AA00");
-
-		if (!grid || Misc::decodeLocator(*grid) != "AA00")
+		const auto grid = Misc::encodeLocator("JO59");
+		if (!grid || Misc::decodeLocator(*grid) != "JO59")
 		{
 			return false;
 		}
-		for (const auto &plain : {
-			Misc::cqPacket("K1A", 2, 1),
-			Misc::callPacket("K1A", -8, 2, 1)
-		})
+		for (const auto &plain : {Misc::cqPacket("K1A", 2, 1), Misc::callPacket("K1A", -8, 2, 1)})
 		{
 			const auto wire = Misc::withLocator(plain, *grid);
 			const auto [logical, located] = Misc::splitLocator(wire);

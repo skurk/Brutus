@@ -5,6 +5,7 @@
 #include <complex>
 #include <numeric>
 #include <QPainter>
+#include <cstring>
 
 #include "ModemSettings.h"
 #include "Waterfall.h"
@@ -82,6 +83,7 @@ namespace Brutus
 			db[x] = 20*std::log10(std::abs(fft[std::lround(hz*fftSize/sampleRate)])/(fftSize/4.)+1e-9);
 		}
 
+		// The median column is the noise floor, so the background stays dark at any input gain.
 		auto sorted = db;
 		std::nth_element(sorted.begin(),sorted.begin()+columns/2,sorted.end());
 		const double floor = sorted[columns/2];
@@ -93,7 +95,31 @@ namespace Brutus
 			row[x] = ownHz && std::abs(hz-ownHz)<=std::max(6.,ownWidth/2.) ? qRgb(210,55,65) : qRgb(int(200*p*p),int(220*p),int(35+160*p*(1.-.6*p)));
 		}
 
+		const auto slot = (rowSerial_ % historyRows) * columns * 3;
+		for (int x = 0; x < columns; ++x)
+		{
+			history_[slot + x * 3] = static_cast<char>(qRed(row[x]));
+			history_[slot + x * 3 + 1] = static_cast<char>(qGreen(row[x]));
+			history_[slot + x * 3 + 2] = static_cast<char>(qBlue(row[x]));
+		}
+		++rowSerial_;
+
 		update();
+	}
+
+	Waterfall::Rows Waterfall::RowsSince(qint64 since) const
+	{
+		Rows result;
+		result.latest = rowSerial_;
+		result.columns = columns;
+		result.rowCount = int(std::clamp<qint64>(rowSerial_ - since, 0, historyRows));
+		result.rgb.resize(result.rowCount * columns * 3);
+		for (int i = 0; i < result.rowCount; ++i)
+		{
+			const auto serial = rowSerial_ - result.rowCount + i;
+			std::memcpy(result.rgb.data() + i * columns * 3, history_.constData() + (serial % historyRows) * columns * 3, columns * 3);
+		}
+		return result;
 	}
 
 	void Waterfall::paintEvent(QPaintEvent*)

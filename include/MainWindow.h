@@ -35,6 +35,7 @@
 #include "Transmitter.h"
 #include "Simulator.h"
 #include "ADIF.h"
+#include "RemoteWebServer.h"
 
 namespace Brutus
 {
@@ -76,6 +77,16 @@ namespace Brutus
 			void refitLogColumns();
 			static QString logPath();
 			bool eventFilter(QObject *watched, QEvent *event) override;
+			void applyWebServer();
+			QJsonObject remoteState();
+			QByteArray remoteWaterfallPng();
+			RemoteWebServer::CommandResult remoteCommand(const QString &command, const QJsonValue &value);
+			QJsonObject remotePanel(const QString &panel);
+			QJsonObject remoteLog();
+			QByteArray remoteWaterfallJpeg();
+			RemoteWebServer::RowBatch remoteRows(qint64 since);
+			RemoteWebServer::CommandResult remoteSet(const QJsonObject &request);
+			RemoteWebServer::CommandResult remoteClick(const QJsonObject &request);
 
 			QString operator_;
 			QString logError_;
@@ -105,12 +116,14 @@ namespace Brutus
 			QSpinBox *pace_ = new QSpinBox;
 			QSpinBox *invitationSeconds_ = new QSpinBox;
 			QSpinBox *port_ = new QSpinBox;
+			QSpinBox *webPort_ = new QSpinBox;
 
 			QCheckBox *listen_ = new QCheckBox("Enable audio monitor"); 
 			QCheckBox *workDupes_ = new QCheckBox("Work dupes");
 			QCheckBox *simultaneous_ = new QCheckBox("Multi-transmit (within 500 Hz)");
 			QCheckBox *useLocators_ = new QCheckBox("Use locators in exchange");
 			QCheckBox *simulatedNoise_ = new QCheckBox("Simulated RF noise (QRM, QRN, QSB)");
+			QCheckBox *webEnabled_ = new QCheckBox("Enable web server for remote control");
 
 			QPushButton *callCq_ = new QPushButton("Call CQ");
 			QPushButton *start_ = new QPushButton("Start simulator");
@@ -143,6 +156,7 @@ namespace Brutus
 			RigDaemon daemon_;
 			Transmitter transmitter_;
 			std::unique_ptr<OnAirSession> radio_;
+			RemoteWebServer remote_;
 
 			std::optional<qint64> verifiedHz_;
 			qint64 sessionHz_{14077000};
