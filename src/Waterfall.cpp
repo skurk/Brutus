@@ -75,11 +75,21 @@ namespace Brutus
 
 		auto *row = reinterpret_cast<QRgb*>(image_.scanLine(0));
 
+		std::vector<double> db(columns);
 		for (int x=0;x<columns;++x)
 		{
 			const double hz = 300+2800.*x/(columns-1);
-			const double db = 20*std::log10(std::abs(fft[std::lround(hz*fftSize/sampleRate)])/(fftSize/4.)+1e-9);
-			const double p = std::clamp((db+75)/62,0.,1.);
+			db[x] = 20*std::log10(std::abs(fft[std::lround(hz*fftSize/sampleRate)])/(fftSize/4.)+1e-9);
+		}
+
+		auto sorted = db;
+		std::nth_element(sorted.begin(),sorted.begin()+columns/2,sorted.end());
+		const double floor = sorted[columns/2];
+
+		for (int x=0;x<columns;++x)
+		{
+			const double hz = 300+2800.*x/(columns-1);
+			const double p = std::clamp((db[x]-floor+12)/50,0.,1.);
 			row[x] = ownHz && std::abs(hz-ownHz)<=std::max(6.,ownWidth/2.) ? qRgb(210,55,65) : qRgb(int(200*p*p),int(220*p),int(35+160*p*(1.-.6*p)));
 		}
 
