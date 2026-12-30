@@ -51,15 +51,16 @@ namespace Brutus
 			{
 				return false;
 			}
-//			for (auto *form : parent->findChildren<QFormLayout *>())
-//			{
-//				int row = 0;
-//				QFormLayout::ItemRole role = QFormLayout::LabelRole;
-//				if (form->getWidgetPosition(label, &row, &role))
-//				{
-//					return role == QFormLayout::SpanningRole;
-//				}
-//			}
+			for (auto *form : parent->findChildren<QFormLayout *>())
+			{
+				int row = -1;
+				QFormLayout::ItemRole role = QFormLayout::LabelRole;
+				form->getWidgetPosition(label, &row, &role);
+				if(row != -1)
+				{
+					return role == QFormLayout::SpanningRole;
+				}
+			}
 			return false;
 		}
 

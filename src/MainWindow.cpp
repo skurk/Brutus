@@ -1732,7 +1732,7 @@ namespace Brutus
 		statusBar->addWidget(elapsed_);
 		elapsed_->hide();
 		op->addLayout(statusBar);
-		status_->setFrameStyle(QFrame::StyledPanel|QFrame::Plain);
+		status_->setFrameStyle(QFrame::StyledPanel);
 		status_->setContentsMargins(4, 3, 4, 3);
 		op->addWidget(status_);
 		op->addWidget(listen_);

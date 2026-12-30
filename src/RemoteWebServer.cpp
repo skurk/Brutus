@@ -467,7 +467,8 @@ namespace Brutus
 			{
 				return methodNotAllowed("GET");
 			}
-			static const QByteArray page(kRemotePage, qsizetype(sizeof(kRemotePage) - 1));
+//			static const QByteArray page(kRemotePage, qsizetype(sizeof(kRemotePage)-1));
+			static const QByteArray page(kRemotePage.data(), kRemotePage.size() - 1);
 			return httpResponse(200, "text/html; charset=utf-8", page);
 		}
 
@@ -506,21 +507,26 @@ namespace Brutus
 			{
 				return methodNotAllowed("POST");
 			}
+
 			QJsonParseError error;
 			const auto document = QJsonDocument::fromJson(body, &error);
 			if (error.error != QJsonParseError::NoError || !document.isObject())
 			{
 				return jsonResponse(400, resultObject(false, QStringLiteral("Request body must be a JSON object.")));
 			}
+
 			const auto object = document.object();
 			const auto command = object.value(QStringLiteral("command"));
 			if (!command.isString())
 			{
 				return jsonResponse(400, resultObject(false, QStringLiteral("Missing command.")));
 			}
+
+
 			const auto result = command_
 				? command_(command.toString(), object.value(QStringLiteral("value")))
 				: CommandResult{false, QStringLiteral("Commands are not available.")};
+
 			return jsonResponse(200, resultObject(result.ok, result.message));
 		}
 
