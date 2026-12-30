@@ -12,6 +12,7 @@ It was originally intended for DXpeditions, but works just as well as an alterna
 - CQs auto-adjusts RX window to reduce bandwidth usage. Updated window size is announced in every CQ
 - CQs work QSOs in batches sequentally. Optional parallel QSOs possible, applied on good signals within the same 500Hz window
 - S&P callers can queue and work CQs sequentally
+- Internal web server for remote Brutus control and operation
 - Optional locator exchange
 - Embedded simulator included, with generated RF noise (QRM, QSB, QRN, etc) plus fake callers
 - Uses a custom tailored, highly efficient protocol over BPSK. Designed for short and efficient contacts
