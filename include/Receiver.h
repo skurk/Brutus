@@ -6,7 +6,8 @@
 
 namespace Brutus
 {
-	class Receiver {
+	class Receiver
+	{
 		public:
 			explicit Receiver(std::optional<Speed> onlySpeed = std::nullopt);
 			~Receiver();
