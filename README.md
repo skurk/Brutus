@@ -28,6 +28,10 @@ Even though it was originally intended for DXpedition use, it can just as well b
 - **Remote control:** Includes a built-in web server for headless or remote operation.
 - **Cross-platform:** Written in C++ with a Qt GUI; compiles and runs natively on Linux, macOS, Windows, and other supported platforms.
 
+## Screenshot
+
+<img width="643" height="367" alt="image" src="https://github.com/user-attachments/assets/70b0f8b0-b191-4dc7-85d9-a564a8c67cbf" />
+
 ## AI Transparency
 
 Artificial intelligence was used to assist the implementation of modulation, as well as transforming protocol into code.
