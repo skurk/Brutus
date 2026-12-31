@@ -13,7 +13,7 @@ Even though it was originally intended for DXpedition use, it can just as well b
 - **Zero clock dependencies:** Brutus does not require synchronized clocks: the station calling CQ sets the pace.
 - **High-speed throughput:** Simulations demonstrate a capability of over 2,000 QSOs per hour.
 - **Automated operation:** Runs continuously with operator supervision, freeing you to work SSB, CW, or other modes simultaneously.
-- **Adaptive speed throttling:** Supports four distinct speed modes that mix and match automatically—or lock to a single speed when desired.
+- **Adaptive speed throttling:** Supports four distinct speed modes that mix and match automatically or locked to a single speed when desired.
 - **High weak-signal sensitivity:** Fast mode decodes down to -16 dB, while deep mode reaches down to -22 dB.
 - **Smart CQ handling:** 
   - Optional Maidenhead locators (if included in the CQ, callers will automatically send theirs).
