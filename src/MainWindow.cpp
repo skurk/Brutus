@@ -1735,7 +1735,6 @@ namespace Brutus
 		status_->setFrameStyle(QFrame::StyledPanel);
 		status_->setContentsMargins(4, 3, 4, 3);
 		op->addWidget(status_);
-		op->addWidget(listen_);
 
 		connect(preset_, qOverload<int>(&QComboBox::currentIndexChanged), this, [this](int index)
 		{
@@ -1935,6 +1934,7 @@ namespace Brutus
 		}
 
 		af->addRow("Receiver input", inputDevice_);
+		af->addWidget(listen_);
 
 		auto *rigTab = new QWidget;
 		tabs->addTab(rigTab,"Rig");
