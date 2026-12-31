@@ -10,7 +10,7 @@ Even though it was originally intended for DXpedition use, it can just as well b
 
 ## Key features
 
-- **Zero clock dependencies:** Brutus does not require synchronized clocks—the station calling CQ sets the pace.
+- **Zero clock dependencies:** Brutus does not require synchronized clocks: the station calling CQ sets the pace.
 - **High-speed throughput:** Simulations demonstrate a capability of over 2,000 QSOs per hour.
 - **Automated operation:** Runs continuously with operator supervision, freeing you to work SSB, CW, or other modes simultaneously.
 - **Adaptive speed throttling:** Supports four distinct speed modes that mix and match automatically—or lock to a single speed when desired.
