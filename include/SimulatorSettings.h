@@ -1,5 +1,6 @@
 #pragma once
 
+#include <optional>
 #include <string>
 
 #include "Speed.h"
@@ -26,6 +27,13 @@ namespace Brutus
 		bool useLocators{};
 		std::string locator;
 		bool simulatedNoise{true};
+		bool dynamicSpeed{true};
 	};
+
+	// Speed the receiver should listen on: nullopt decodes all speeds (dynamic speed), otherwise only the selected one.
+	inline std::optional<Speed> listenSpeed(const SimulationSettings &settings)
+	{
+		return settings.dynamicSpeed ? std::nullopt : std::optional<Speed>{settings.speed};
+	}
 }
 

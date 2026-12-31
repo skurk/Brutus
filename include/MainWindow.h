@@ -119,10 +119,11 @@ namespace Brutus
 			QSpinBox *webPort_ = new QSpinBox;
 
 			QCheckBox *listen_ = new QCheckBox("Enable audio monitor"); 
-			QCheckBox *workDupes_ = new QCheckBox("Work dupes");
+			QCheckBox *workDupes_ = new QCheckBox("Allow dupes to be worked");
 			QCheckBox *simultaneous_ = new QCheckBox("Multi-transmit (within 500 Hz)");
-			QCheckBox *useLocators_ = new QCheckBox("Use locators in exchange");
+			QCheckBox *useLocators_ = new QCheckBox("Require locator in exchange");
 			QCheckBox *simulatedNoise_ = new QCheckBox("Simulated RF noise (QRM, QRN, QSB)");
+			QCheckBox *dynamicSpeed_ = new QCheckBox("Adjust speed/mode when needed");
 			QCheckBox *webEnabled_ = new QCheckBox("Enable web server for remote control");
 
 			QPushButton *callCq_ = new QPushButton("Call CQ");

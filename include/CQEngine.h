@@ -27,6 +27,7 @@ namespace Brutus
 			void setPreference(WorkPreference preference);
 			void setLocator(std::optional<int> locator);
 			void setSense(CarrierSense *sense);
+			void setDynamicSpeed(bool dynamic);
 			void hear(const Frame &frame);
 			void step(double now);
     	private:
